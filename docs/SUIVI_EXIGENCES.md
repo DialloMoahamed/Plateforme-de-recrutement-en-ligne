@@ -5,7 +5,7 @@ Statuts : **terminé**, **partiel**, **manquant**, **attente décision client**,
 **frontend** (reste à réaliser en phase interface).
 
 Un module n'est « terminé » que si ses tests ont été exécutés avec succès.
-Dernière mise à jour : module A.
+Dernière mise à jour : module I (7 décembre 2026).
 
 ## Matrice REC
 
@@ -18,13 +18,13 @@ Dernière mise à jour : module A.
 | REC-05 | Candidature immuable après soumission | Trigger d'immutabilité ; le candidat ne change ni statut, ni snapshots, ni ne retire sa candidature ; un profil modifié ne change pas le snapshot. | 003 | sécurité : S03b, S04a–f | terminé (base de données) ; frontend à venir |
 | REC-06 | Chevauchement bloqué côté serveur | Contrainte `EXCLUDE gist` ; un brouillon ne bloque pas ; périodes disjointes acceptées. | 003 | sécurité : S03c–g | terminé pour `[)` ; attente décision client (D02) |
 | REC-07 | Hors période refusé | Brouillon refusé avant ouverture ; soumission refusée après clôture. | 003 | sécurité : S01b, S03a | terminé (base de données) |
-| REC-08 | Consulter, télécharger, PDF consolidé | **Accès aux dossiers selon l'affectation corrigé et testé (module A).** Dossier PDF consolidé et téléchargement contrôlé des pièces ajoutés (module E, non testés en HTTP) ; prévisualisation, export et audit des consultations restent à faire. | 003, 007, 013 | module A : T05 | partiel |
+| REC-08 | Consulter, télécharger, PDF consolidé | **Accès aux dossiers selon l'affectation corrigé et testé (module A).** Dossier PDF consolidé et téléchargement contrôlé des pièces ajoutés (module E, non testés en HTTP) ; prévisualisation et export restent à faire ; audit des consultations de pièces, reçu et dossier PDF ajouté (module I). | 003, 007, 013 | module A : T05 | partiel |
 | REC-09 | Notes et observations non visibles du candidat | RLS vérifiée : le candidat ne voit ni évaluations, ni notes, ni observations, ni décisions internes, ni historique interne. API de saisie absente (module C). | 004, 007 | sécurité : S05, S06r–t | partiel (lecture protégée testée) |
 | REC-10 | Filtrage sans décision automatique | Filtres enregistrés par offre, critères ad hoc, 6 opérateurs, ET/OU, tri, pagination, recherche texte, résultats limités aux dossiers visibles de l'appelant, aucun statut modifié. | 014 | module B : 69 vérifications | terminé côté base et API ; attente décisions D17–D19 ; interface à venir |
 | REC-11 | Statuts journalisés et notifiés | Historique et file de notifications. | 003, 006 | manuel | attente décision client (D01) |
 | REC-12 | Historique des notifications | Tentatives enregistrées. | 006, 010 | manuel | partiel |
 | REC-13 | Permissions : accès refusé aux profils non autorisés | Candidat, évaluateur affecté / non affecté, observateur, administrateur, super administrateur et anonyme testés sur candidatures, évaluations, observations, décisions, journal, rôles, affectations. Reste : fichiers Storage, exports, PDF. | 001, 007, 012, 013 | module A : T01–T10 ; sécurité : S01–S10 | partiel |
-| REC-14 | Actions sensibles dans le journal | Offres, statuts, rôles, observations, évaluations, **affectations (activation/désactivation distinctes), comptes du personnel**. Pas de lectures ni d'exports. | 006, 012 | module A : T06, T08 | partiel |
+| REC-14 | Actions sensibles dans le journal | Offres, statuts, rôles, observations, évaluations, affectations, comptes du personnel, filtres, reçus (006, 012, 014, 016) ; **depuis le module I : consultations et téléchargements de dossier, pièces, reçu et dossier PDF (succès et refus), connexions du personnel, journal immuable, consultation filtrée.** Restent : exports (module G), consultation de la fiche dossier par accès direct à la base (voir limites du module I). | 006, 012, 017 | module I : `module_i_audit.sql` (51 vérifications) | partiel (module I terminé côté base et API ; limites ci-dessous) |
 | REC-15 | Sauvegarde restaurable | Absent (module L). | — | — | manquant |
 | REC-16 | Parcours de démonstration par le client | Dépend de l'interface. | — | — | frontend |
 | REC-17 | Environnement de démonstration séparé | Pas de procédure ni de `.env.example`. | — | — | manquant |
@@ -35,14 +35,14 @@ Dernière mise à jour : module A.
 |---|---|---|---|
 | A | Affectations et gestion des agents | **Terminé côté base et API, tests SQL exécutés** (voir limites) | `supabase/tests/module_a_assignments.sql` |
 | B | Filtrage | **Terminé côté base et API, tests SQL exécutés** (voir limites du module A) | `supabase/tests/module_b_filtering.sql` |
-| M | Portail public (backend) | **Code écrit, tests SQL non encore exécutés sur Supabase local** | `supabase/tests/module_m_public_portal.sql` |
+| M | Portail public (backend) | **Code écrit ; tests SQL exécutés par le développeur (déclaré) ; ré-exécutés le 2026-12-07 sur PostgreSQL 16 avec stubs : 38 vérifications OK. À relancer sur Supabase local si le résultat n'est pas conservé** | `supabase/tests/module_m_public_portal.sql` |
 | C | Évaluation et notation | à faire (attente D03, D04, D05) | — |
 | D | Décisions et statuts | à faire (attente D01) | — |
-| E | Reçus et PDF | **Code écrit ; génération PDF exécutée sur données fictives ; tests SQL non encore exécutés sur Supabase local** | `supabase/tests/module_e_receipts.sql` |
+| E | Reçus et PDF | **Code écrit ; génération PDF exécutée sur données fictives ; tests SQL exécutés par le développeur (déclaré) ; ré-exécutés le 2026-12-07 sur PostgreSQL 16 avec stubs : 32 vérifications OK** | `supabase/tests/module_e_receipts.sql` |
 | F | Versionnement des offres | à faire (attente D14) | — |
 | G | Consultation et exports | à faire | — |
 | H | Notifications | à faire (attente D08) | — |
-| I | Audit | à faire | — |
+| I | Audit | **Terminé côté base et API, tests SQL exécutés sur PostgreSQL 16 avec stubs (51 OK) ; à relancer sur Supabase local** (voir limites) | `supabase/tests/module_i_audit.sql` |
 | J | Sécurité documentaire | à faire | — |
 | K | Authentification | à faire | — |
 | L | Sauvegarde et exploitation | à faire | — |
@@ -91,3 +91,62 @@ test T05. Corrigé en `applications.id`.
 - La désactivation d'un compte coupe immédiatement les permissions en base. Un
   jeton déjà émis reste valide jusqu'à son expiration mais n'ouvre plus aucun
   droit.
+
+## Module I : détail (journal d'audit)
+
+### Ce qui a été fait
+
+- Migration `20261207100000_audit_hardening.sql` (017) :
+  colonnes `outcome` (`success` / `denied`) et `context` (adresse IP tronquée,
+  user-agent) sur `audit_logs` ; triggers refusant `UPDATE`, `DELETE` et
+  `TRUNCATE` (même pour le propriétaire des tables) ; retrait à
+  `service_role` des droits d'écriture directe sur le journal ;
+  `record_access_event` (consultations et téléchargements, succès et refus) ;
+  `record_staff_login` ; `admin_list_audit_logs` (filtres acteur, action,
+  entité, résultat, période, pagination).
+- Bibliothèque `lib/api/audit.ts` (troncature de l'IP, contexte, inscription
+  avant service de la ressource, échec = refus de servir).
+- Routes branchées : `documents` (liste), `documents/{id}/download`,
+  `receipt`, `receipt/pdf`, `dossier/pdf`.
+- Nouvelles routes : `GET /api/admin/audit-logs`,
+  `POST /api/admin/session/login-event`.
+
+### Garde-fous ajoutés par le module I (à confirmer)
+
+| # | Garde-fou | Où |
+|---|---|---|
+| G21 | Le candidat qui consulte son propre dossier n'est pas journalisé ; seuls les comptes ayant un rôle du personnel le sont (accès autorisé **et** refusé, y compris compte désactivé). Un compte sans rôle du personnel ne peut donc pas remplir le journal. | `record_access_event` |
+| G22 | L'acteur est toujours `auth.uid()` ; le contexte fourni par l'application est filtré (clés `ip` et `user_agent`, tronquées à 45 et 200 caractères). | `record_access_event`, `record_staff_login` |
+| G23 | L'inscription précède la livraison : si le journal ne peut pas être écrit, la ressource n'est pas servie (500). | `lib/api/audit.ts` |
+| G24 | Adresse IP conservée tronquée : IPv4 en /24, IPv6 en /48. | `lib/api/audit.ts` (D21) |
+| G25 | Doublon de connexion du personnel ignoré pendant 60 secondes. | `record_staff_login` |
+| G26 | Un compte possédant des entrées dans le journal ne peut pas être supprimé de `auth.users` (la clé étrangère `actor_id` tenterait un `UPDATE`, refusé) : on le désactive. | trigger `audit_logs_no_update_delete` (D10) |
+
+### Limites
+
+- Tests exécutés sur **PostgreSQL 16 avec stubs** `auth` et `storage`, comme
+  les modules A, B, E et M ; à relancer sur Supabase local. Résultats du
+  7 décembre 2026 : module I 51, sécurité de base 77, A 10, B 69, E 32, M 38
+  vérifications OK. Les routes API ont passé `tsc` et `eslint` mais n'ont pas
+  été appelées en HTTP.
+- **Connexions du personnel** : Supabase Auth traite la connexion hors de ce
+  backend. Aucune trace n'existe tant que le frontend n'appelle pas
+  `POST /api/admin/session/login-event` après chaque connexion réussie.
+  Les tentatives de connexion échouées ne sont pas tracées.
+- **Consultation de la fiche dossier** : seules les routes `documents`,
+  `receipt` et `dossier/pdf` sont tracées. Un frontend qui lirait la table
+  `applications` directement (RLS) ne laisserait aucune trace : la lecture de
+  la fiche devra passer par une route qui appelle `record_access_event('viewed')`
+  (module G).
+- **Contexte technique** : l'IP et le user-agent sont transmis par le serveur
+  Next.js et restent indicatifs ; `x-forwarded-for` n'est fiable que derrière
+  un proxy de confiance (Vercel). Un compte du personnel qui appellerait
+  directement la fonction SQL avec sa propre session pourrait y fournir un
+  contexte inexact pour **ses propres** entrées ; l'acteur, l'action,
+  l'objet et la date ne sont pas falsifiables.
+- Un superutilisateur de la base peut encore désactiver les triggers ou
+  modifier les droits : l'immuabilité protège contre les rôles applicatifs,
+  pas contre l'administrateur de la base. Sauvegardes et accès d'exploitation
+  relèvent du module L et de D09.
+- Exports : non journalisés tant que le module G n'existe pas.
+- Aucune purge ni archivage du journal (D10 ouverte).

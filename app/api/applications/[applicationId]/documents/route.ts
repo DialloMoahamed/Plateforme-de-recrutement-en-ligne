@@ -1,4 +1,5 @@
 import { requireSession } from "@/lib/api/admin-session";
+import { recordAccessEvent } from "@/lib/api/audit";
 import {
   databaseErrorResponse,
   errorResponse,
@@ -14,7 +15,7 @@ type Params = { params: Promise<{ applicationId: string }> };
  * dossier PDF). Le chemin Storage n'est jamais retourné ; le fichier se
  * télécharge via .../documents/{documentId}/download.
  */
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const session = await requireSession();
 
   if (!session.ok) {
@@ -25,6 +26,17 @@ export async function GET(_request: Request, { params }: Params) {
 
   if (!isUuid(applicationId)) {
     return errorResponse(400, "Identifiant de candidature invalide.");
+  }
+
+  const auditFailure = await recordAccessEvent(
+    session.supabase,
+    request,
+    "viewed",
+    applicationId,
+  );
+
+  if (auditFailure) {
+    return auditFailure;
   }
 
   const { data, error } = await session.supabase.rpc(

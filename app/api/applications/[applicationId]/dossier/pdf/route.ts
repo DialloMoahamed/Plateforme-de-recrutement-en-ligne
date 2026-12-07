@@ -1,4 +1,5 @@
 import { requireSession } from "@/lib/api/admin-session";
+import { recordAccessEvent } from "@/lib/api/audit";
 import {
   databaseErrorResponse,
   errorResponse,
@@ -32,7 +33,7 @@ type PieceRow = {
  * Storage avec la session de l'appelant (RLS) ; sans droit, 404. Aucune
  * donnée interne (observations, évaluations, décisions) n'est lue.
  */
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const session = await requireSession();
 
   if (!session.ok) {
@@ -46,6 +47,17 @@ export async function GET(_request: Request, { params }: Params) {
   }
 
   const { supabase } = session;
+
+  const auditFailure = await recordAccessEvent(
+    supabase,
+    request,
+    "dossier_downloaded",
+    applicationId,
+  );
+
+  if (auditFailure) {
+    return auditFailure;
+  }
 
   const { data: application, error: applicationError } = await supabase
     .from("applications")

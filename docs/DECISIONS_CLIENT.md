@@ -18,7 +18,7 @@ Statuts : `OUVERT` (aucune décision), `PROVISOIRE` (valeur technique en place,
 | D07 | Formats, tailles, nombre de pièces, photo | §5.3, §15.2 | PROVISOIRE | PDF/JPEG/PNG, 10 Mio par pièce, avis PDF 20 Mio. | Valeurs définitives, dimensions de photo. |
 | D08 | Fournisseurs e-mail / SMS | §10.2, §15.2 | OUVERT | E-mail : SMTP (Mailpit en local). SMS : simulation uniquement. | Fournisseur, coût, pays desservis, contrat. |
 | D09 | Hébergement et résidence des données | §9.3, §15.2 | OUVERT | Supabase local ; Vercel envisagé. | Prestataire, pays, sauvegardes, souveraineté. |
-| D10 | Durées de conservation | §5.9, §9.3 | OUVERT | Aucune purge. | Candidatures, pièces, journaux, notifications. |
+| D10 | Durées de conservation | §5.9, §9.3 | OUVERT | Aucune purge. Le journal d'audit est immuable (migration 017) : toute purge future devra passer par une migration dédiée, après décision. Un compte ayant des entrées dans le journal ne peut pas être supprimé, seulement désactivé. | Candidatures, pièces, journaux, notifications ; procédure de suppression d'un compte (droit à l'effacement vs conservation du journal). |
 | D11 | Formalités HAPDP et responsable du traitement | §9.3 | OUVERT | Hors développement. | Désignation et formalités avant tout vrai dossier. |
 | D12 | Matrice finale des permissions | §4, §15.2 | PROVISOIRE | Matrice des migrations 001, 003, 004. | Validation de la matrice par rôle. |
 | D13 | Politique MFA des administrateurs | §9.2, §7.2 | OUVERT | MFA TOTP disponible dans la configuration Supabase, non imposée. | Obligatoire pour quels rôles. |
@@ -29,6 +29,8 @@ Statuts : `OUVERT` (aucune décision), `PROVISOIRE` (valeur technique en place,
 | D18 | Champs autorisés pour le filtrage et la recherche | §5.6 | PROVISOIRE | Tous les champs **actifs** du formulaire de l'offre ; recherche texte dans le nom du candidat et les champs texte, zone de texte et listes. Courriel et téléphone ne sont pas cherchés. | Liste des champs réellement filtrables, champs sensibles à exclure. |
 | D19 | Bornes d'un intervalle de filtrage | §5.6 | PROVISOIRE | Inclusives (min et max compris). | Confirmer. |
 | D20 | Archives publiques des offres clôturées | §5.1 | OUVERT | Le catalogue public ne montre que les offres publiées **et** ouvertes ; les offres closes ou archivées ne sont pas exposées par l'API publique. | Rubrique d'archives publique : oui/non, durée de visibilité, avis téléchargeable ou non. |
+| D21 | Conservation de l'adresse IP dans le journal d'audit | §5.9, §9.3 | PROVISOIRE | Adresse IP tronquée (IPv4 /24, IPv6 /48) et user-agent, uniquement pour les accès du personnel et leurs connexions. | Confirmer la troncature, ou IP complète, ou aucune IP ; durée de conservation. |
+| D22 | Périmètre des événements tracés | §5.9 | PROVISOIRE | Tracés : consultation de la liste des pièces, téléchargements de pièce, de reçu et de dossier PDF, connexions du personnel, plus les écritures déjà couvertes. Non tracés : exports (module G), tentatives de connexion échouées, accès du candidat à son propre dossier. | Liste définitive des événements à tracer. |
 
 ## Garde-fous ajoutés par le module A (à confirmer)
 

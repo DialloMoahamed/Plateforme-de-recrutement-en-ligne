@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireSession } from "@/lib/api/admin-session";
+import { recordAccessEvent } from "@/lib/api/audit";
 import {
   databaseErrorResponse,
   errorResponse,
@@ -23,7 +24,7 @@ const SIGNED_URL_TTL_SECONDS = 60;
  * Storage de lecture. Redirection vers un lien de 60 secondes ; aucun
  * lien permanent. Sans droit : 404.
  */
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const session = await requireSession();
 
   if (!session.ok) {
@@ -34,6 +35,18 @@ export async function GET(_request: Request, { params }: Params) {
 
   if (!isUuid(applicationId) || !isUuid(documentId)) {
     return errorResponse(400, "Identifiant invalide.");
+  }
+
+  const auditFailure = await recordAccessEvent(
+    session.supabase,
+    request,
+    "document_downloaded",
+    applicationId,
+    documentId,
+  );
+
+  if (auditFailure) {
+    return auditFailure;
   }
 
   const { data: document, error } = await session.supabase

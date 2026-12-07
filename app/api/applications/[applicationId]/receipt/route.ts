@@ -1,4 +1,5 @@
 import { requireSession } from "@/lib/api/admin-session";
+import { recordAccessEvent } from "@/lib/api/audit";
 import {
   databaseErrorResponse,
   errorResponse,
@@ -13,7 +14,7 @@ type Params = { params: Promise<{ applicationId: string }> };
  * Reçu de soumission (données figées). Visible par le candidat
  * propriétaire et par les profils habilités (RLS) ; 404 sinon.
  */
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const session = await requireSession();
 
   if (!session.ok) {
@@ -24,6 +25,17 @@ export async function GET(_request: Request, { params }: Params) {
 
   if (!isUuid(applicationId)) {
     return errorResponse(400, "Identifiant de candidature invalide.");
+  }
+
+  const auditFailure = await recordAccessEvent(
+    session.supabase,
+    request,
+    "receipt_downloaded",
+    applicationId,
+  );
+
+  if (auditFailure) {
+    return auditFailure;
   }
 
   const { data, error } = await session.supabase
