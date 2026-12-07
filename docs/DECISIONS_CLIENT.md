@@ -28,6 +28,7 @@ Statuts : `OUVERT` (aucune décision), `PROVISOIRE` (valeur technique en place,
 | D17 | Sens de « correspondance » dans le filtrage | §5.6 | PROVISOIRE | Implémentée comme **texte contenu** (insensible à la casse). Les autres opérateurs : égalité, choix dans une liste, seuil minimal et maximal, intervalle (bornes incluses). | Confirmer le sens (texte contenu, expression exacte, autre). |
 | D18 | Champs autorisés pour le filtrage et la recherche | §5.6 | PROVISOIRE | Tous les champs **actifs** du formulaire de l'offre ; recherche texte dans le nom du candidat et les champs texte, zone de texte et listes. Courriel et téléphone ne sont pas cherchés. | Liste des champs réellement filtrables, champs sensibles à exclure. |
 | D19 | Bornes d'un intervalle de filtrage | §5.6 | PROVISOIRE | Inclusives (min et max compris). | Confirmer. |
+| D20 | Archives publiques des offres clôturées | §5.1 | OUVERT | Le catalogue public ne montre que les offres publiées **et** ouvertes ; les offres closes ou archivées ne sont pas exposées par l'API publique. | Rubrique d'archives publique : oui/non, durée de visibilité, avis téléchargeable ou non. |
 
 ## Garde-fous ajoutés par le module A (à confirmer)
 
@@ -50,3 +51,24 @@ et peuvent être retirées sur décision du client.
 | G07 | Une réponse absente ne correspond jamais à un critère. | `criterion_matches` |
 | G08 | Au plus 20 critères par filtre et 50 filtres par offre. | `validate_filter_criteria`, `admin_save_offer_filter` |
 | G09 | Un appelant sans gestion d'offres et sans dossier visible sur l'offre reçoit un résultat vide. | `search_applications` |
+
+## Garde-fous ajoutés par le module M (à confirmer)
+
+| # | Garde-fou | Où |
+|---|---|---|
+| G10 | Le catalogue, le détail et le téléchargement publics n'exposent que les offres `published` avec `opens_at <= now() < closes_at` (même règle que le brouillon et la soumission). Offre brouillon, future, close ou archivée : réponse 404. | migration 015 |
+| G11 | Les routes publiques utilisent un client anonyme sans session : un administrateur connecté voit la même chose qu'un visiteur. | `lib/supabase/public.ts` |
+| G12 | Le chemin Storage n'est jamais renvoyé au visiteur ; le téléchargement redirige vers un lien signé de 60 secondes. Seuls les documents `is_public` sont concernés. | `resolve_public_offer_document` (service_role) |
+| G13 | Pagination publique plafonnée à 50 résultats ; recherche limitée à 100 caractères. | route `GET /api/public/offers` |
+
+## Garde-fous ajoutés par le module E (à confirmer)
+
+| # | Garde-fou | Où |
+|---|---|---|
+| G14 | Référence du reçu au format `RC-AAAA-NNNNNN` (année UTC de soumission + compteur continu, non remis à zéro chaque année). Le format n'est pas imposé par le cahier. | migration 016 |
+| G15 | Le contenu du reçu est figé à la soumission et limité à : candidat (nom, e-mail), offre (référence, intitulé, lieu, période), liste des pièces déposées, empreinte SHA-256. Aucun statut ni donnée interne. Le reçu est immuable (aucune mise à jour possible, même par un rôle privilégié). | `application_receipts`, `build_receipt_payload` |
+| G16 | Les candidatures déjà soumises avant la migration 016 ont reçu un reçu rétroactif, daté de leur soumission. | migration 016, section 7 |
+| G17 | Le PDF du reçu est généré à la demande à partir du contenu figé (aucun fichier PDF conservé) ; la mention « ne préjuge d'aucune décision » est un texte provisoire à valider. | `lib/pdf/receipt.ts` |
+| G18 | Le dossier PDF consolidé est disponible, avec le même contenu, pour le candidat propriétaire et pour les profils déjà autorisés à lire le dossier ; il ne contient ni statut, ni note, ni évaluation, ni observation, ni décision. Uniquement pour une candidature soumise. | `GET /api/applications/{id}/dossier/pdf` |
+| G19 | Une pièce n'est intégrée au dossier que si sa signature binaire (PDF, PNG, JPEG) correspond au type déclaré et si elle est lisible ; sinon elle reste un fichier séparé, signalé dans l'index. Ce contrôle n'est pas un antivirus (module J). | `lib/pdf/dossier.ts` |
+| G20 | Heures affichées dans les PDF en heure du Niger (WAT, UTC+1). Les caractères hors WinAnsi (alphabets non latins, emoji) sont remplacés par « ? » dans les PDF. | `lib/pdf/layout.ts` |
