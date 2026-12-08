@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test lib/documents/inspection.test.ts"
+    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test lib/documents/inspection.test.ts lib/auth/auth-helpers.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

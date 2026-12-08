@@ -5,15 +5,15 @@ Statuts : **terminé**, **partiel**, **manquant**, **attente décision client**,
 **frontend** (reste à réaliser en phase interface).
 
 Un module n'est « terminé » que si ses tests ont été exécutés avec succès.
-Dernière mise à jour : module I (7 décembre 2026).
+Dernière mise à jour : module K (8 décembre 2026).
 
 ## Matrice REC
 
 | ID | Fonctionnalité | Implémentation existante | Fichiers / migrations | Tests | Statut |
 |---|---|---|---|---|---|
 | REC-01 | Consulter une offre, télécharger l'avis PDF | API publique (liste, détail, téléchargement par lien signé de 60 s) ; frontend restant. | 002, 008, 015 | module M : `module_m_public_portal.sql` (à exécuter en local) | partiel (+ frontend) |
-| REC-02 | Compte, vérification séparée e-mail/téléphone | Profil, rôle candidat, contrôle à la soumission. | 001, 003 | manuel (local) | partiel (+ frontend) |
-| REC-03 | Détection e-mail/téléphone déjà utilisé | À vérifier (module K). | — | aucun | partiel |
+| REC-02 | Compte, vérification séparée e-mail/téléphone | Profil, rôle candidat, contrôle à la soumission (les deux coordonnées vérifiées, testé) ; état de vérification exposé par `GET /api/auth/status` ; inscription et codes gérés par Supabase Auth (délai de renvoi 60 s, validité 15 min). SMS : fournisseur non choisi (D08), aucun envoi réel prouvé. | 001, 003, 018 | module K : K05 ; sécurité : S01 | partiel (+ frontend ; SMS réel non prouvé) |
+| REC-03 | Détection e-mail/téléphone déjà utilisé | Unicité garantie par `auth.users` et, désormais, par index uniques sur `profiles` ; route `POST /api/auth/contact-availability` (limitée par IP) pour orienter vers connexion/récupération. Compromis d'énumération : D27. | 018 | module K : K01, K04 | terminé côté base et API ; attente décision (D27) ; frontend |
 | REC-04 | Soumission complète, reçu horodaté | Soumission et snapshots ; reçu automatique à référence unique, immuable, PDF à la demande. Frontend restant. | 003, 009, 016 | module E : `module_e_receipts.sql` (à exécuter en local) | partiel (+ frontend) |
 | REC-05 | Candidature immuable après soumission | Trigger d'immutabilité ; le candidat ne change ni statut, ni snapshots, ni ne retire sa candidature ; un profil modifié ne change pas le snapshot. | 003 | sécurité : S03b, S04a–f | terminé (base de données) ; frontend à venir |
 | REC-06 | Chevauchement bloqué côté serveur | Contrainte `EXCLUDE gist` ; un brouillon ne bloque pas ; périodes disjointes acceptées. | 003 | sécurité : S03c–g | terminé pour `[)` ; attente décision client (D02) |
@@ -23,7 +23,7 @@ Dernière mise à jour : module I (7 décembre 2026).
 | REC-10 | Filtrage sans décision automatique | Filtres enregistrés par offre, critères ad hoc, 6 opérateurs, ET/OU, tri, pagination, recherche texte, résultats limités aux dossiers visibles de l'appelant, aucun statut modifié. | 014 | module B : 69 vérifications | terminé côté base et API ; attente décisions D17–D19 ; interface à venir |
 | REC-11 | Statuts journalisés et notifiés | Historique et file de notifications. | 003, 006 | manuel | attente décision client (D01) |
 | REC-12 | Historique des notifications | Tentatives enregistrées. | 006, 010 | manuel | partiel |
-| REC-13 | Permissions : accès refusé aux profils non autorisés | Candidat, évaluateur affecté / non affecté, observateur, administrateur, super administrateur et anonyme testés sur candidatures, évaluations, observations, décisions, journal, rôles, affectations. Reste : fichiers Storage, exports, PDF. | 001, 007, 012, 013 | module A : T01–T10 ; sécurité : S01–S10 | partiel |
+| REC-13 | Permissions : accès refusé aux profils non autorisés | Candidat, évaluateur affecté / non affecté, observateur, administrateur, super administrateur et anonyme testés sur candidatures, évaluations, observations, décisions, journal, rôles, affectations. Reste : fichiers Storage, exports, PDF. MFA exigible par rôle (module K, désactivée par défaut, D13). | 001, 007, 012, 013 | module A : T01–T10 ; sécurité : S01–S10 | partiel |
 | REC-14 | Actions sensibles dans le journal | Offres, statuts, rôles, observations, évaluations, affectations, comptes du personnel, filtres, reçus (006, 012, 014, 016) ; **depuis le module I : consultations et téléchargements de dossier, pièces, reçu et dossier PDF (succès et refus), connexions du personnel, journal immuable, consultation filtrée.** Restent : exports (module G), consultation de la fiche dossier par accès direct à la base (voir limites du module I). | 006, 012, 017 | module I : `module_i_audit.sql` (51 vérifications) | partiel (module I terminé côté base et API ; limites ci-dessous) |
 | REC-15 | Sauvegarde restaurable | Absent (module L). | — | — | manquant |
 | REC-16 | Parcours de démonstration par le client | Dépend de l'interface. | — | — | frontend |
@@ -44,7 +44,7 @@ Dernière mise à jour : module I (7 décembre 2026).
 | H | Notifications | à faire (attente D08) | — |
 | I | Audit | **Terminé côté base et API, tests SQL exécutés sur PostgreSQL 16 avec stubs (51 OK) ; à relancer sur Supabase local** (voir limites) | `supabase/tests/module_i_audit.sql` |
 | J | Sécurité documentaire | **Terminé côté base et API ; tests SQL (25) et unitaires (12) exécutés sur PostgreSQL 16 avec stubs ; à relancer sur Supabase local** (voir détail) | `supabase/tests/module_j_document_security.sql`, `lib/documents/inspection.test.ts` |
-| K | Authentification | à faire | — |
+| K | Authentification et récupération | **Terminé côté base et API ; tests SQL (59) et unitaires (3) exécutés sur PostgreSQL 16 avec stubs ; routes non exercées en HTTP ; à relancer sur Supabase local** (voir détail) | `supabase/tests/module_k_authentication.sql`, `lib/auth/auth-helpers.test.ts` |
 | L | Sauvegarde et exploitation | à faire | — |
 
 ## Tests de sécurité des migrations 001 à 013
@@ -210,3 +210,64 @@ test T05. Corrigé en `applications.id`.
   téléchargement en flux par le serveur le masquerait (non fait).
 - **Build** : `npm run build` n'a pas pu être exécuté dans l'environnement
   de revue (accès à Google Fonts impossible) ; `tsc` et `eslint` passent.
+
+## Module K : détail
+
+### Ce qui a été fait
+
+- Migration `20261208090000_module_k_authentication.sql` (018) : index uniques
+  sur `profiles` (e-mail insensible à la casse, téléphone) ; table
+  `auth_attempts` et fonctions `auth_throttle_begin / release / purge`,
+  `auth_record_throttled` (service_role seul) ; `check_contact_availability`
+  (service_role seul) ; table `mfa_policy` (aucune exigence par défaut),
+  `private.session_aal()`, `has_permission` qui tient compte de la politique,
+  `admin_set_mfa_requirement` ; `my_account_status`.
+- API : `POST /api/auth/login`, `logout`, `recovery`, `password`,
+  `contact-availability`, `GET /api/auth/status`,
+  `GET|PUT /api/admin/security/mfa-policy`.
+- Configuration locale (`supabase/config.jsonc`) : mot de passe 10 caractères
+  avec minuscule, majuscule, chiffre ; délai de renvoi 60 s ; validité des codes
+  e-mail 15 min ; limites par IP resserrées ; MFA TOTP activée (enrôlement et
+  vérification).
+
+### Parcours (qui fait quoi)
+
+| Étape | Mécanisme |
+|---|---|
+| Contrôle « déjà utilisé » | `POST /api/auth/contact-availability`, puis inscription |
+| Inscription | `supabase.auth.signUp` côté client (Supabase Auth ; profil et rôle candidat créés par le déclencheur, aucun rôle administratif) |
+| Vérification e-mail | lien/code Supabase → `/auth/callback` |
+| Vérification téléphone | `updateUser({ phone })` puis `verifyOtp({ type: 'phone_change' })` côté client ; fournisseur SMS à choisir (D08) |
+| Connexion | `POST /api/auth/login` (limitation, journal du personnel, indicateur `mfa_required`) |
+| Récupération | `POST /api/auth/recovery` → lien → `/auth/callback?next=/reinitialiser-mot-de-passe` → `POST /api/auth/password` |
+| Déconnexion | `POST /api/auth/logout` (`local`, `global`, `others`) |
+| MFA du personnel | enrôlement et vérification TOTP via `supabase.auth.mfa.*` ; exigence par rôle via `mfa-policy` |
+
+### Variables d'environnement à ajouter
+
+`AUTH_THROTTLE_SECRET` (32 caractères au moins, secret serveur, jamais dans Git) ;
+`NEXT_PUBLIC_SITE_URL` (facultative, adresse publique pour les liens de récupération).
+Les pages `/connexion`, `/verification-telephone` et `/reinitialiser-mot-de-passe`
+relèvent du frontend.
+
+### Limites
+
+- Tests SQL exécutés sur PostgreSQL 16 avec stubs, pas sur Supabase local ;
+  les routes ont passé `tsc` et `eslint` mais n'ont **pas été appelées en HTTP**.
+- La limitation applicative ne couvre que les connexions faites via
+  `/api/auth/login`. Un client qui appelle directement l'API Supabase Auth
+  n'est limité que par les plafonds de Supabase (par IP). Pour fermer ce
+  contournement, le frontend ne doit utiliser que la route.
+- Les tentatives de code (e-mail/SMS) et leur expiration sont gérées par
+  Supabase Auth ; seul le plafond de vérifications par IP est configurable.
+  Pas de compteur applicatif par code.
+- La configuration est celle du **projet local**. Le projet Supabase distant
+  doit recevoir les mêmes réglages (tableau de bord ou push de configuration),
+  ce qui n'a pas été fait sans autorisation.
+- L'envoi de SMS n'est pas prouvé (fournisseur factice dans la configuration).
+- La MFA n'est exigée pour aucun rôle tant que D13 n'est pas tranchée. Si elle
+  est exigée, un membre du personnel sans second facteur enrôlé n'a plus aucun
+  droit : prévoir une procédure de récupération (D13).
+- Les tentatives de connexion échouées ne sont pas inscrites une par une dans
+  le journal (seuls les blocages le sont) ; la déconnexion n'est pas journalisée.
+- Aucun CAPTCHA (D27).
