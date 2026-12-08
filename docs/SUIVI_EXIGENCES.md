@@ -43,7 +43,7 @@ Dernière mise à jour : module I (7 décembre 2026).
 | G | Consultation et exports | à faire | — |
 | H | Notifications | à faire (attente D08) | — |
 | I | Audit | **Terminé côté base et API, tests SQL exécutés sur PostgreSQL 16 avec stubs (51 OK) ; à relancer sur Supabase local** (voir limites) | `supabase/tests/module_i_audit.sql` |
-| J | Sécurité documentaire | à faire | — |
+| J | Sécurité documentaire | **Terminé côté base et API ; tests SQL (25) et unitaires (12) exécutés sur PostgreSQL 16 avec stubs ; à relancer sur Supabase local** (voir détail) | `supabase/tests/module_j_document_security.sql`, `lib/documents/inspection.test.ts` |
 | K | Authentification | à faire | — |
 | L | Sauvegarde et exploitation | à faire | — |
 
@@ -150,3 +150,63 @@ test T05. Corrigé en `applications.id`.
   relèvent du module L et de D09.
 - Exports : non journalisés tant que le module G n'existe pas.
 - Aucune purge ni archivage du journal (D10 ouverte).
+
+## Module J : détail et revue du 8 décembre 2026
+
+### Contenu
+
+- Migrations `20261207090000_module_j_document_security.sql` et
+  `20261207110000_module_j_storage_policy_fix.sql` : table
+  `application_document_checks` (statut, SHA-256, identifiant et ETag de
+  l'objet Storage vérifié), fonctions `get_document_storage_info` et
+  `record_document_verification` réservées à `service_role`, soumission
+  refusée si une pièce n'est pas vérifiée ou a été remplacée, plafond de
+  30 objets par brouillon, lecture et nettoyage par le candidat de ses
+  propres fichiers, lecture publique de Storage alignée sur le portail,
+  contrôle du nom de fichier d'origine.
+- Route `POST /api/applications/{id}/documents/{docId}/verify` et
+  `lib/documents/inspection.ts` (signature binaire, structure PDF/JPEG/PNG,
+  contenu actif PDF, dimensions d'image, SHA-256).
+
+### Défauts trouvés à la revue et corrigés
+
+| # | Défaut | Correction |
+|---|---|---|
+| J-R1 | Le contrôle de contenu actif des PDF cherchait `/JS`, `/AA`, etc. dans les **octets bruts**, flux compressés compris : 8 PDF légitimes sur 10 contenant 4 Mo de données binaires (cas d'un scan) étaient refusés à tort. | Analyse des seuls dictionnaires et tableaux de la structure PDF (flux compris, y compris les flux d'objets compressés) ; contrôle brut secondaire hors corps de flux. |
+| J-R2 | `/OpenAction` et `/AA` étaient refusés même bénins (aller à une page), alors qu'ils sont courants (LaTeX, Acrobat). | Refus selon le type d'action (`/S` : JavaScript, Launch, ImportData, SubmitForm, GoToR, GoToE, Rendition, RichMediaExecute, Movie, Sound), les clés `JS`, `JavaScript`, `Launch`, `EmbeddedFiles`, `EF`, `RichMedia`, `XFA`, et les sous-types `FileAttachment`, `RichMedia`, `Screen`. |
+| J-R3 | En-tête `%PDF-` accepté n'importe où dans les 1024 premiers octets : fichiers polyglottes possibles (script ou archive suivie d'un PDF). | En-tête exigé au premier octet. |
+| J-R4 | `pdf-lib` lit `data.buffer` sans tenir compte de `byteOffset` : un `Buffer` issu du pool Node pouvait faire rejeter ou mal lire une image valide. | Copie dans un `Uint8Array` dont le tampon démarre à 0 avant `embedJpg` / `embedPng`. |
+| J-R5 | JPEG valides avec octets nuls après l'EOI rejetés. | Remplissage nul final toléré (1 Kio au plus) ; toute autre donnée après l'EOI reste refusée. |
+| J-R6 | Un PDF protégé par mot de passe était signalé comme « structure invalide ». | Code de refus `pdf_encrypted`. |
+| J-R7 | Aucun code de refus renvoyé au frontend. | La réponse 422 contient `reason` (code non sensible). |
+| J-R8 | Appels répétés : chaque appel retéléchargeait et analysait le fichier (coût CPU). | Réponse immédiate si le fichier est déjà vérifié et inchangé (même objet, même ETag). |
+| J-R9 | Test SQL J07a : comptage d'objets erroné (30 réels pour 29 attendus), ce qui rendait la suite J07 incohérente. | 26 objets orphelins au lieu de 27. |
+| J-R10 | Aucun test automatique de l'inspection. | `npm run test:unit` : 12 tests (PDF de scan, JavaScript direct et en flux d'objets, Launch, polyglotte, PNG CRC/bombe, JPEG réel, etc.). |
+
+### Garde-fous (à confirmer)
+
+| # | Garde-fou | Où |
+|---|---|---|
+| G27 | Un dossier ne peut pas être soumis si une pièce n'a pas été vérifiée par le serveur, ou si son fichier a changé depuis (identifiant ou ETag Storage). | trigger de soumission (018) |
+| G28 | Le résultat de vérification n'est écrit que par le serveur (`service_role`), après lecture des octets ; le navigateur n'envoie ni fichier ni résultat. | `record_document_verification` |
+| G29 | Contenu actif ou embarqué refusé dans les PDF ; image au-delà de 20 mégapixels refusée. | `lib/documents/inspection.ts` |
+| G30 | Plafond provisoire de 30 objets par brouillon (D07). | `private.draft_upload_allowed` |
+| G31 | La lecture publique directe de Storage suit la règle du portail : offre publiée **et ouverte** (D20). | `offer_storage_public_read` |
+
+### Limites et points restants
+
+- **Aucun antivirus** : le contrôle est structurel (D23). Un fichier peut
+  être structurellement valide et malveillant.
+- **Fichiers déjà soumis avant le module J** : ils n'ont pas de contrôle
+  de contenu (la règle ne s'applique qu'aux nouvelles soumissions).
+- **Orphelins** : les objets Storage sans ligne `application_documents`
+  restent ; le candidat peut les supprimer, mais aucune purge automatique
+  n'existe (module L).
+- **Parcours d'envoi** : le frontend doit appeler la route `verify` après
+  chaque dépôt ; sans appel, le candidat ne pourra pas soumettre.
+- **Nombre de pages PDF** : non plafonné (D07).
+- **Téléchargement par lien signé de 60 secondes** : le chemin Storage
+  figure dans l'URL, visible de la seule personne autorisée ; un
+  téléchargement en flux par le serveur le masquerait (non fait).
+- **Build** : `npm run build` n'a pas pu être exécuté dans l'environnement
+  de revue (accès à Google Fonts impossible) ; `tsc` et `eslint` passent.

@@ -1,10 +1,15 @@
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireSession } from "@/lib/api/admin-session";
-import { databaseErrorResponse, errorResponse, isUuid, jsonResponse } from "@/lib/api/http";
+import {
+  databaseErrorResponse,
+  errorResponse,
+  isUuid,
+  jsonResponse,
+} from "@/lib/api/http";
 import {
   DocumentInspectionError,
   inspectApplicationDocument,
 } from "@/lib/documents/inspection";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 type Params = {
   params: Promise<{ applicationId: string; documentId: string }>;
@@ -34,6 +39,12 @@ function validStoragePath(path: string, userId: string, applicationId: string) {
     "i",
   );
   return pattern.test(path);
+}
+
+// Réponse 422 : le code (non sensible) permet à l'interface d'expliquer le
+// refus au candidat sans exposer de détail technique.
+function rejectedResponse(message: string, reason: string) {
+  return jsonResponse({ error: message, reason }, 422);
 }
 
 async function recordRejected(
@@ -119,6 +130,27 @@ export async function POST(_request: Request, { params }: Params) {
     return errorResponse(404, "Fichier introuvable dans le stockage.");
   }
 
+  // Fichier déjà vérifié et inchangé (même objet, même ETag) : inutile de
+  // le télécharger et de l'analyser à nouveau. Cela borne aussi le coût
+  // d'appels répétés sur un même document.
+  const { data: previous } = await session.supabase
+    .from("application_document_checks")
+    .select("status, storage_object_id, storage_etag, content_sha256")
+    .eq("document_id", documentId)
+    .maybeSingle();
+
+  if (
+    previous?.status === "verified" &&
+    previous.storage_object_id === info.object_id &&
+    previous.storage_etag === info.object_etag
+  ) {
+    return jsonResponse({
+      status: "verified",
+      already_verified: true,
+      file_size_bytes: Number(info.object_size),
+    });
+  }
+
   const maxSize = Math.min(
     Number(info.max_file_size_bytes) || MAX_FILE_SIZE_BYTES,
     MAX_FILE_SIZE_BYTES,
@@ -131,7 +163,7 @@ export async function POST(_request: Request, { params }: Params) {
       console.error("[document-verification] Rejection could not be recorded:", rejected.code);
       return errorResponse(500, "Impossible d'enregistrer le contrôle du document.");
     }
-    return errorResponse(422, "Les métadonnées du fichier sont invalides.");
+    return rejectedResponse("Les métadonnées du fichier sont invalides.", "invalid_storage_size");
   }
 
   if (metadataSize > maxSize) {
@@ -140,7 +172,7 @@ export async function POST(_request: Request, { params }: Params) {
       console.error("[document-verification] Rejection could not be recorded:", rejected.code);
       return errorResponse(500, "Impossible d'enregistrer le contrôle du document.");
     }
-    return errorResponse(422, "Le fichier dépasse la taille maximale autorisée.");
+    return rejectedResponse("Le fichier dépasse la taille maximale autorisée.", "file_too_large");
   }
 
   if (!info.object_etag) {
@@ -149,7 +181,7 @@ export async function POST(_request: Request, { params }: Params) {
       console.error("[document-verification] Rejection could not be recorded:", rejected.code);
       return errorResponse(500, "Impossible d'enregistrer le contrôle du document.");
     }
-    return errorResponse(422, "Le stockage ne fournit pas les éléments nécessaires à la vérification.");
+    return rejectedResponse("Le stockage ne fournit pas les éléments nécessaires à la vérification.", "storage_etag_missing");
   }
 
   const { data: blob, error: downloadError } = await admin.storage
@@ -174,7 +206,7 @@ export async function POST(_request: Request, { params }: Params) {
       console.error("[document-verification] Rejection could not be recorded:", rejected.code);
       return errorResponse(500, "Impossible d'enregistrer le contrôle du document.");
     }
-    return errorResponse(422, "Le contenu du fichier ne correspond pas à ses métadonnées.");
+    return rejectedResponse("Le contenu du fichier ne correspond pas à ses métadonnées.", "storage_size_mismatch");
   }
 
   let inspection;
@@ -197,7 +229,7 @@ export async function POST(_request: Request, { params }: Params) {
       return errorResponse(500, "Impossible d'enregistrer le contrôle du document.");
     }
 
-    return errorResponse(422, "Le document a été refusé par les contrôles de sécurité.");
+    return rejectedResponse("Le document a été refusé par les contrôles de sécurité.", error.reason);
   }
 
   const { error: recordError } = await admin.rpc("record_document_verification", {

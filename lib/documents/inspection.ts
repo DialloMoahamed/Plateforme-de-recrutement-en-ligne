@@ -1,7 +1,14 @@
-import "server-only";
-
+// Module sans secret ni accès réseau : volontairement sans "server-only",
+// afin d'être testable directement avec `npm run test:unit`.
 import { createHash } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFStream,
+  type PDFObject,
+} from "pdf-lib";
 
 export type SupportedDocumentMime =
   | "application/pdf"
@@ -25,8 +32,48 @@ export class DocumentInspectionError extends Error {
 }
 
 const MAX_IMAGE_PIXELS = 20_000_000;
-const PDF_ACTIVE_CONTENT =
-  /\/(?:JavaScript|JS|OpenAction|AA|Launch|EmbeddedFiles|RichMedia|XFA|SubmitForm|ImportData|GoToR)\b/i;
+// Clés de dictionnaire PDF révélant du contenu actif ou embarqué.
+const PDF_DANGEROUS_KEYS = new Set([
+  "JS",
+  "JavaScript",
+  "Launch",
+  "EmbeddedFiles",
+  "EF",
+  "RichMedia",
+  "RichMediaContent",
+  "RichMediaSettings",
+  "XFA",
+]);
+
+// Types d'action (/S) refusés. /URI, /GoTo et /Named restent autorisés.
+const PDF_DANGEROUS_ACTIONS = new Set([
+  "JavaScript",
+  "Launch",
+  "ImportData",
+  "SubmitForm",
+  "GoToR",
+  "GoToE",
+  "Rendition",
+  "RichMediaExecute",
+  "Movie",
+  "Sound",
+]);
+
+const PDF_DANGEROUS_SUBTYPES = new Set([
+  "RichMedia",
+  "FileAttachment",
+  "Movie",
+  "Sound",
+  "Screen",
+]);
+
+const PDF_DANGEROUS_TYPES = new Set(["EmbeddedFile", "Filespec"]);
+
+// Contrôle secondaire sur la syntaxe brute, HORS flux binaires : un flux
+// compressé (scan, image) contient des séquences aléatoires qui
+// produiraient de faux positifs.
+const PDF_RAW_ACTIVE_CONTENT =
+  /\/(?:JavaScript|JS|Launch|EmbeddedFiles|RichMedia|XFA|ImportData|SubmitForm|GoToR|GoToE)(?![A-Za-z0-9])/;
 const PDF_HEADER = "%PDF-";
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -49,8 +96,9 @@ function detectMimeType(bytes: Buffer): SupportedDocumentMime | null {
     return "image/jpeg";
   }
 
-  const header = bytes.subarray(0, Math.min(bytes.length, 1024)).toString("latin1");
-  if (header.includes(PDF_HEADER)) {
+  // L'en-tête doit se trouver au premier octet : tolérer 1 Kio de préfixe
+  // permettrait des fichiers polyglottes (script ou archive suivie d'un PDF).
+  if (bytes.length >= 5 && bytes.toString("latin1", 0, 5) === PDF_HEADER) {
     return "application/pdf";
   }
 
@@ -58,14 +106,11 @@ function detectMimeType(bytes: Buffer): SupportedDocumentMime | null {
 }
 
 function assertPdfEnvelope(bytes: Buffer): void {
-  const header = bytes
-    .subarray(0, Math.min(bytes.length, 1024))
-    .toString("latin1");
   const trailer = bytes
     .subarray(Math.max(0, bytes.length - 4096))
     .toString("latin1");
 
-  if (!header.includes(PDF_HEADER) || !trailer.includes("%%EOF")) {
+  if (bytes.toString("latin1", 0, 5) !== PDF_HEADER || !trailer.includes("%%EOF")) {
     throw new DocumentInspectionError("invalid_pdf_signature");
   }
 }
@@ -74,6 +119,65 @@ function normalizePdfNames(value: string): string {
   return value.replace(/#([0-9a-f]{2})/gi, (_match, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
+}
+
+function decodedName(name: PDFName): string {
+  return name.decodeText();
+}
+
+function dictionaryIsDangerous(dict: PDFDict, depth: number): boolean {
+  for (const [key, value] of dict.entries()) {
+    const keyName = decodedName(key);
+
+    if (PDF_DANGEROUS_KEYS.has(keyName)) {
+      return true;
+    }
+
+    if (value instanceof PDFName) {
+      const valueName = decodedName(value);
+
+      if (
+        (keyName === "S" && PDF_DANGEROUS_ACTIONS.has(valueName)) ||
+        (keyName === "Subtype" && PDF_DANGEROUS_SUBTYPES.has(valueName)) ||
+        (keyName === "Type" && PDF_DANGEROUS_TYPES.has(valueName))
+      ) {
+        return true;
+      }
+    }
+
+    if (objectIsDangerous(value, depth + 1)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// Parcourt les dictionnaires et tableaux (jamais les octets d'un flux).
+function objectIsDangerous(object: PDFObject, depth = 0): boolean {
+  if (depth > 40) {
+    // Imbrication anormale : refus par prudence.
+    return true;
+  }
+
+  if (object instanceof PDFStream) {
+    return dictionaryIsDangerous(object.dict, depth);
+  }
+
+  if (object instanceof PDFDict) {
+    return dictionaryIsDangerous(object, depth);
+  }
+
+  if (object instanceof PDFArray) {
+    return object.asArray().some((item) => objectIsDangerous(item, depth + 1));
+  }
+
+  return false;
+}
+
+// Supprime les corps de flux avant le contrôle de syntaxe brute.
+function stripStreamBodies(raw: string): string {
+  return raw.replace(/stream\r?\n[\s\S]*?endstream/g, "stream endstream");
 }
 
 async function inspectPdf(bytes: Buffer): Promise<void> {
@@ -86,37 +190,36 @@ async function inspectPdf(bytes: Buffer): Promise<void> {
       throwOnInvalidObject: true,
       updateMetadata: false,
     });
-  } catch {
-    throw new DocumentInspectionError("invalid_pdf_structure");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    throw new DocumentInspectionError(
+      /encrypt/i.test(message) ? "pdf_encrypted" : "invalid_pdf_structure",
+    );
   }
 
   if (pdf.getPageCount() < 1) {
     throw new DocumentInspectionError("empty_pdf");
   }
 
-  // Inspect the raw syntax and parsed indirect objects. This is a conservative
-  // structural deny-list, not an antivirus engine or a PDF sanitizer.
-  const rawSyntax = bytes.toString("latin1");
-  if (PDF_ACTIVE_CONTENT.test(normalizePdfNames(rawSyntax))) {
-    throw new DocumentInspectionError("pdf_active_content_detected");
-  }
-
+  // Liste noire structurelle : ce n'est ni un antivirus ni un assainisseur.
   try {
     for (const [, object] of pdf.context.enumerateIndirectObjects()) {
-      const serialized = normalizePdfNames(object.toString());
-      if (PDF_ACTIVE_CONTENT.test(serialized)) {
+      if (objectIsDangerous(object)) {
         throw new DocumentInspectionError("pdf_active_content_detected");
       }
-    }
-
-    if (PDF_ACTIVE_CONTENT.test(normalizePdfNames(pdf.catalog.toString()))) {
-      throw new DocumentInspectionError("pdf_active_content_detected");
     }
   } catch (error) {
     if (error instanceof DocumentInspectionError) {
       throw error;
     }
     throw new DocumentInspectionError("pdf_structure_inspection_failed");
+  }
+
+  // Contrôle secondaire sur la syntaxe brute hors flux (noms encodés
+  // normalisés), pour ce qui ne serait pas référencé par la table xref.
+  const syntax = normalizePdfNames(stripStreamBodies(bytes.toString("latin1")));
+  if (PDF_RAW_ACTIVE_CONTENT.test(syntax)) {
+    throw new DocumentInspectionError("pdf_active_content_detected");
   }
 }
 
@@ -132,7 +235,15 @@ function assertImageDimensions(width: number, height: number): void {
   }
 }
 
-function validateJpegEnvelope(bytes: Buffer): void {
+function validateJpegEnvelope(input: Buffer): void {
+  // Certains appareils ajoutent des octets nuls après l'EOI : tolérés,
+  // dans la limite de 1 Kio.
+  let end = input.length;
+  while (end > 0 && input.length - end < 1024 && input[end - 1] === 0x00) {
+    end -= 1;
+  }
+  const bytes = input.subarray(0, end);
+
   if (
     bytes.length < 12 ||
     bytes[0] !== 0xff ||
@@ -324,13 +435,18 @@ function validatePngEnvelope(bytes: Buffer): void {
 async function inspectImage(bytes: Buffer, mimeType: "image/jpeg" | "image/png") {
   const validator = await PDFDocument.create();
 
+  // pdf-lib lit `data.buffer` sans tenir compte de byteOffset : un Buffer
+  // Node issu du pool partagé serait lu à une mauvaise position. On lui
+  // fournit donc une copie dont le tampon démarre à l'octet 0.
+  const data = Uint8Array.from(bytes);
+
   try {
     if (mimeType === "image/jpeg") {
       validateJpegEnvelope(bytes);
-      await validator.embedJpg(bytes);
+      await validator.embedJpg(data);
     } else {
       validatePngEnvelope(bytes);
-      await validator.embedPng(bytes);
+      await validator.embedPng(data);
     }
   } catch (error) {
     if (error instanceof DocumentInspectionError) throw error;

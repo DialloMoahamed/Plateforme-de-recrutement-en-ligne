@@ -434,7 +434,7 @@ reset role;
 -- ------------------------------------------------------------
 -- J07 : Storage privé, lecture propre et plafond de 30 objets par brouillon
 -- ------------------------------------------------------------
--- Une pièce existe déjà pour le brouillon du candidat 1. Ajout de 28 objets
+-- Une pièce existe déjà pour le brouillon du candidat 1. Ajout d'objets
 -- orphelins fictifs : le compteur doit alors être à 29.
 insert into storage.objects (bucket_id, name, metadata)
 select
@@ -443,7 +443,7 @@ select
         || (select app1::text from fx) || '/'
         || gen_random_uuid()::text || '.pdf',
     jsonb_build_object('size', 1, 'mimetype', 'application/pdf', 'eTag', 'j-orphan-' || n)
-from generate_series(1, 27) as g(n);
+from generate_series(1, 26) as g(n);
 
 insert into storage.objects (bucket_id, name, metadata)
 values (
