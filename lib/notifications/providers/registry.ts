@@ -1,5 +1,7 @@
 import "server-only";
 
+import { isSimulationAllowed } from "@/lib/config/environment";
+
 import { SmtpEmailProvider } from "./smtp";
 import { MockSmsProvider } from "./sms-mock";
 import {
@@ -12,7 +14,7 @@ import {
  * Sélection des adaptateurs par variables d'environnement.
  *
  *   EMAIL_PROVIDER = smtp (défaut)
- *   SMS_PROVIDER   = mock (simulation, interdit en production) | none
+ *   SMS_PROVIDER   = mock (simulation, interdite quand APP_ENV=production) | none
  *
  * Aucun fournisseur SMS réel n'est choisi tant que la décision D08 n'est
  * pas prise : toute autre valeur est refusée explicitement.
@@ -39,7 +41,7 @@ export function createSmsProvider(
   const name = (env.SMS_PROVIDER ?? "none").trim().toLowerCase();
 
   if (name === "mock") {
-    if (env.NODE_ENV === "production") {
+    if (!isSimulationAllowed(env)) {
       throw new ProviderError(
         "SMS_PROVIDER_NOT_CONFIGURED",
         "permanent",
