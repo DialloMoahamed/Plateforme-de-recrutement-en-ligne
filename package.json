@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test lib/documents/inspection.test.ts lib/auth/auth-helpers.test.ts"
+    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test lib/documents/inspection.test.ts lib/auth/auth-helpers.test.ts lib/notifications/notifications.test.ts lib/export/export.test.ts",
+    "worker:loop": "node --env-file=.env.local scripts/notification-loop.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

@@ -5,7 +5,7 @@ Statuts : **terminé**, **partiel**, **manquant**, **attente décision client**,
 **frontend** (reste à réaliser en phase interface).
 
 Un module n'est « terminé » que si ses tests ont été exécutés avec succès.
-Dernière mise à jour : module K (8 décembre 2026).
+Dernière mise à jour : intégration du code des modules H et G (9 décembre 2026) ; validations locales restantes.
 
 ## Matrice REC
 
@@ -18,13 +18,13 @@ Dernière mise à jour : module K (8 décembre 2026).
 | REC-05 | Candidature immuable après soumission | Trigger d'immutabilité ; le candidat ne change ni statut, ni snapshots, ni ne retire sa candidature ; un profil modifié ne change pas le snapshot. | 003 | sécurité : S03b, S04a–f | terminé (base de données) ; frontend à venir |
 | REC-06 | Chevauchement bloqué côté serveur | Contrainte `EXCLUDE gist` ; un brouillon ne bloque pas ; périodes disjointes acceptées. | 003 | sécurité : S03c–g | terminé pour `[)` ; attente décision client (D02) |
 | REC-07 | Hors période refusé | Brouillon refusé avant ouverture ; soumission refusée après clôture. | 003 | sécurité : S01b, S03a | terminé (base de données) |
-| REC-08 | Consulter, télécharger, PDF consolidé | **Accès aux dossiers selon l'affectation corrigé et testé (module A).** Dossier PDF consolidé et téléchargement contrôlé des pièces ajoutés (module E, non testés en HTTP) ; prévisualisation et export restent à faire ; audit des consultations de pièces, reçu et dossier PDF ajouté (module I). | 003, 007, 013 | module A : T05 | partiel |
+| REC-08 | Consulter, télécharger, PDF consolidé | **Accès aux dossiers selon l'affectation corrigé et testé (module A).** Dossier PDF consolidé et téléchargement contrôlé des pièces ajoutés (module E, non testés en HTTP) ; fiche de consultation, prévisualisation des pièces vérifiées et export XLSX/PDF des listes ajoutés au code (module G, migration et routes HTTP à valider) ; audit des consultations de pièces, reçu et dossier PDF ajouté (module I). | 003, 007, 013, 20261209110000 | module A : T05 ; module G : tests à exécuter | partiel |
 | REC-09 | Notes et observations non visibles du candidat | RLS vérifiée : le candidat ne voit ni évaluations, ni notes, ni observations, ni décisions internes, ni historique interne. API de saisie absente (module C). | 004, 007 | sécurité : S05, S06r–t | partiel (lecture protégée testée) |
 | REC-10 | Filtrage sans décision automatique | Filtres enregistrés par offre, critères ad hoc, 6 opérateurs, ET/OU, tri, pagination, recherche texte, résultats limités aux dossiers visibles de l'appelant, aucun statut modifié. | 014 | module B : 69 vérifications | terminé côté base et API ; attente décisions D17–D19 ; interface à venir |
 | REC-11 | Statuts journalisés et notifiés | Historique et file de notifications. | 003, 006 | manuel | attente décision client (D01) |
-| REC-12 | Historique des notifications | Tentatives enregistrées. | 006, 010 | manuel | partiel |
-| REC-13 | Permissions : accès refusé aux profils non autorisés | Candidat, évaluateur affecté / non affecté, observateur, administrateur, super administrateur et anonyme testés sur candidatures, évaluations, observations, décisions, journal, rôles, affectations. Reste : fichiers Storage, exports, PDF. MFA exigible par rôle (module K, désactivée par défaut, D13). | 001, 007, 012, 013 | module A : T01–T10 ; sécurité : S01–S10 | partiel |
-| REC-14 | Actions sensibles dans le journal | Offres, statuts, rôles, observations, évaluations, affectations, comptes du personnel, filtres, reçus (006, 012, 014, 016) ; **depuis le module I : consultations et téléchargements de dossier, pièces, reçu et dossier PDF (succès et refus), connexions du personnel, journal immuable, consultation filtrée.** Restent : exports (module G), consultation de la fiche dossier par accès direct à la base (voir limites du module I). | 006, 012, 017 | module I : `module_i_audit.sql` (51 vérifications) | partiel (module I terminé côté base et API ; limites ci-dessous) |
+| REC-12 | Historique des notifications | Tentatives, accusés de réception, mode live/simulé, version du modèle ; API d'historique (adresses masquées). Envoi SMS réel : attente D08. | 006, 010, module H | module H : `module_h_notifications.sql` (à exécuter en local) ; tests unitaires worker | partiel (attente D08 pour le SMS réel) |
+| REC-13 | Permissions : accès refusé aux profils non autorisés | Candidat, évaluateur affecté / non affecté, observateur, administrateur, super administrateur et anonyme testés sur candidatures, évaluations, observations, décisions, journal, rôles et affectations. Permission d'export ajoutée (module G), tests à exécuter localement ; accès Storage et PDF à réexercer. MFA exigible par rôle (module K, désactivée par défaut, D13). | 001, 007, 012, 013, 20261209110000 | module A : T01–T10 ; sécurité : S01–S10 ; module G : tests à exécuter | partiel |
+| REC-14 | Actions sensibles dans le journal | Offres, statuts, rôles, observations, évaluations, affectations, comptes du personnel, filtres, reçus (006, 012, 014, 016) ; **depuis le module I : consultations et téléchargements de dossier, pièces, reçu et dossier PDF (succès et refus), connexions du personnel, journal immuable, consultation filtrée.** Le module G ajoute la journalisation des exports et des prévisualisations via API. Reste à garantir la journalisation lors d'un appel direct au RPC `get_application_detail`. | 006, 012, 017, 20261209110000 | module I : `module_i_audit.sql` (51 vérifications) ; module G : tests à exécuter | partiel |
 | REC-15 | Sauvegarde restaurable | Absent (module L). | — | — | manquant |
 | REC-16 | Parcours de démonstration par le client | Dépend de l'interface. | — | — | frontend |
 | REC-17 | Environnement de démonstration séparé | Pas de procédure ni de `.env.example`. | — | — | manquant |
@@ -40,8 +40,8 @@ Dernière mise à jour : module K (8 décembre 2026).
 | D | Décisions et statuts | à faire (attente D01) | — |
 | E | Reçus et PDF | **Code écrit ; génération PDF exécutée sur données fictives ; tests SQL exécutés par le développeur (déclaré) ; ré-exécutés le 2026-12-07 sur PostgreSQL 16 avec stubs : 32 vérifications OK** | `supabase/tests/module_e_receipts.sql` |
 | F | Versionnement des offres | à faire (attente D14) | — |
-| G | Consultation et exports | à faire | — |
-| H | Notifications | à faire (attente D08) | — |
+| G | Consultation et exports | **Code intégré ; migration SQL, tests unitaires et routes HTTP à valider localement ; corrections de sécurité restantes** | `supabase/tests/module_g_consultation_export.sql`, `lib/export/export.test.ts` |
+| H | Notifications | **Code écrit ; tests unitaires exécutés (22 OK) ; tests SQL non encore exécutés sur Supabase local ; SMS réel en attente de D08** | `supabase/tests/module_h_notifications.sql`, `lib/notifications/notifications.test.ts` |
 | I | Audit | **Terminé côté base et API, tests SQL exécutés sur PostgreSQL 16 avec stubs (51 OK) ; à relancer sur Supabase local** (voir limites) | `supabase/tests/module_i_audit.sql` |
 | J | Sécurité documentaire | **Terminé côté base et API ; tests SQL (25) et unitaires (12) exécutés sur PostgreSQL 16 avec stubs ; à relancer sur Supabase local** (voir détail) | `supabase/tests/module_j_document_security.sql`, `lib/documents/inspection.test.ts` |
 | K | Authentification et récupération | **Terminé côté base et API ; tests SQL (59) et unitaires (3) exécutés sur PostgreSQL 16 avec stubs ; routes non exercées en HTTP ; à relancer sur Supabase local** (voir détail) | `supabase/tests/module_k_authentication.sql`, `lib/auth/auth-helpers.test.ts` |
@@ -271,3 +271,47 @@ relèvent du frontend.
 - Les tentatives de connexion échouées ne sont pas inscrites une par une dans
   le journal (seuls les blocages le sont) ; la déconnexion n'est pas journalisée.
 - Aucun CAPTCHA (D27).
+
+
+## Module G : détail (consultation, recherche et export)
+
+### Ce qui a été intégré au code
+
+- Migration `20261209110000_module_g_consultation_export.sql` :
+  permission `applications.export`, fonction `get_application_detail`,
+  journalisation de la prévisualisation, autorisation et journalisation
+  des exports.
+- Routes :
+  `GET /api/admin/applications/{id}` (fiche),
+  `GET /api/applications/{id}/documents/{docId}/preview` (prévisualisation),
+  `POST /api/admin/offers/{offerId}/applications/export` (XLSX ou PDF).
+- La recherche et le filtrage réutilisent le module B, avec une validation
+  partagée dans `lib/api/application-search.ts`.
+- Générateurs XLSX et PDF ajoutés dans `lib/export/`.
+
+### Points de sécurité à corriger avant validation
+
+- **G34 — journalisation de la fiche :** le RPC
+  `get_application_detail` appelle maintenant `record_access_event` avant
+  la lecture. Les refus sont retournés comme résultat normal afin de ne pas
+  annuler l'entrée d'audit. La route convertit ce résultat en HTTP 403.
+  Tests SQL à exécuter.
+- **G38 — plafond d'exports :** le contrôle final est maintenant effectué
+  dans `record_application_export`, avec verrou transactionnel par utilisateur
+  et inscription horodatée dans la même transaction. Le test direct du plafond
+  est ajouté ; un test de concurrence reste à effectuer.
+- **PDF :** les colonnes totalisent maintenant 760 points, sous la
+  largeur utile d'environ 770 points sur A4 paysage. Le générateur vérifie
+  aussi cette limite ; le rendu reste à contrôler.
+
+### Limites et validations restantes
+
+- Export synchrone, plafonné à 2 000 lignes selon la décision provisoire D31.
+- Pas de CSV.
+- Les exports ne contiennent ni e-mail ni téléphone (D32).
+- Prévisualisation limitée aux PDF, JPEG et PNG vérifiés, avec lien
+  temporaire de 60 secondes (D33).
+- La migration SQL, les tests SQL, les tests unitaires et les routes HTTP
+  doivent être exécutés et vérifiés sur l'environnement local.
+- Le module G ne sera considéré comme terminé qu'après correction des
+  points de sécurité ci-dessus et validation des tests.

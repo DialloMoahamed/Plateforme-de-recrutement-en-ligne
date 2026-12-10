@@ -1,8 +1,9 @@
-
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
-import { runNotificationBatch } from "@/lib/notifications/worker";
+import { runNotificationBatches } from "@/lib/notifications/worker";
+
+const NO_STORE = { "Cache-Control": "no-store" };
 
 function isAuthorized(request: Request): boolean {
   const secret = process.env.NOTIFICATION_WORKER_SECRET;
@@ -24,43 +25,30 @@ function isAuthorized(request: Request): boolean {
   return timingSafeEqual(providedBuffer, expectedBuffer);
 }
 
-export async function POST(request: Request) {
+async function dispatch(request: Request) {
   if (!process.env.NOTIFICATION_WORKER_SECRET) {
     return NextResponse.json(
       { error: "Notification worker is not configured." },
-      {
-        status: 503,
-        headers: { "Cache-Control": "no-store" },
-      },
+      { status: 503, headers: NO_STORE },
     );
   }
 
   if (!isAuthorized(request)) {
     return NextResponse.json(
       { error: "Unauthorized." },
-      {
-        status: 401,
-        headers: { "Cache-Control": "no-store" },
-      },
+      { status: 401, headers: NO_STORE },
     );
   }
 
   try {
-    const summary = await runNotificationBatch();
+    const summary = await runNotificationBatches();
 
     return NextResponse.json(
-      {
-        success: true,
-        summary,
-      },
-      {
-        status: 200,
-        headers: { "Cache-Control": "no-store" },
-      },
+      { success: true, summary },
+      { status: 200, headers: NO_STORE },
     );
   } catch (error) {
-    // Ne jamais retourner les détails internes ou les secrets
-    // dans la réponse HTTP.
+    // Ne jamais retourner les détails internes ou les secrets.
     console.error(
       "[notification-worker] Batch processing failed:",
       error instanceof Error ? error.message : "Unknown error",
@@ -68,10 +56,22 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       { error: "Notification processing failed." },
-      {
-        status: 500,
-        headers: { "Cache-Control": "no-store" },
-      },
+      { status: 500, headers: NO_STORE },
     );
   }
+}
+
+/**
+ * Déclenchement automatique. POST pour un ordonnanceur quelconque ; GET
+ * pour les planificateurs qui n'émettent que des GET (ex. cron d'un
+ * hébergeur). Dans les deux cas l'en-tête « Authorization: Bearer
+ * <NOTIFICATION_WORKER_SECRET> » est obligatoire (aucun cookie : pas de
+ * risque CSRF). Plusieurs appels simultanés sont sûrs (SKIP LOCKED).
+ */
+export async function POST(request: Request) {
+  return dispatch(request);
+}
+
+export async function GET(request: Request) {
+  return dispatch(request);
 }

@@ -9,6 +9,7 @@ import { databaseErrorResponse } from "./http";
 export type AccessEvent =
   | "viewed"
   | "document_downloaded"
+  | "document_previewed"
   | "receipt_downloaded"
   | "dossier_downloaded";
 

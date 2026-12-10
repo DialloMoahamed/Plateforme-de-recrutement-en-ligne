@@ -1,11 +1,23 @@
-
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import nodemailer, { type Transporter } from "nodemailer";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
+import { createEmailProvider, createSmsProvider } from "./providers/registry";
+import {
+  ProviderError,
+  type EmailProvider,
+  type SendResult,
+  type SmsProvider,
+} from "./providers/types";
+import {
+  TemplateRenderError,
+  renderTemplate,
+  variablesFromPayload,
+  type NotificationTemplate,
+} from "./templates";
 
 type NotificationJob = {
   id: string;
@@ -30,249 +42,53 @@ type FailureDetails = {
 export type WorkerSummary = {
   claimed: number;
   emailSent: number;
+  smsSent: number;
   smsSimulated: number;
   failed: number;
+  outcomeUnknown: number;
   persistenceErrors: number;
 };
 
 type AdminClient = SupabaseClient;
 
-class NotificationProcessingError extends Error {
-  constructor(
-    public readonly errorCode: string,
-    public readonly retryable: boolean,
-    message: string,
-  ) {
-    super(message);
-    this.name = "NotificationProcessingError";
-  }
+/** Taille d'un lot de réservation. */
+const BATCH_SIZE = 20;
+
+const PERSIST_ATTEMPTS = 3;
+
+function sleep(milliseconds: number) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  submitted: "Candidature reçue",
-  under_review: "Dossier en cours d'examen",
-  shortlisted: "Candidature présélectionnée",
-  waitlisted: "Candidature sur liste d'attente",
-  accepted: "Candidature retenue",
-  rejected: "Décision concernant votre candidature",
-};
-
-function getPayloadText(
-  payload: Record<string, unknown> | null,
-  key: string,
-  fallback: string,
-): string {
-  const value = payload?.[key];
-
-  return typeof value === "string" && value.trim()
-    ? value.trim()
-    : fallback;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-
-    return entities[character] ?? character;
-  });
-}
-
-function createEmailContent(job: NotificationJob) {
-  const payload = job.payload;
-
-  const offerTitle = getPayloadText(
-    payload,
-    "offer_title",
-    "Offre de recrutement",
-  );
-
-  const offerReference = getPayloadText(
-    payload,
-    "offer_reference",
-    "",
-  );
-
-  const statusMessage = getPayloadText(
-    payload,
-    "public_message",
-    "Le statut de votre candidature a été mis à jour.",
-  );
-
-  const statusLabel =
-    STATUS_LABELS[job.application_status] ??
-    "Mise à jour de votre candidature";
-
-  const subject = offerReference
-    ? `${statusLabel} — ${offerReference}`
-    : statusLabel;
-
-  const text = [
-    "Bonjour,",
-    "",
-    statusMessage,
-    "",
-    `Offre : ${offerTitle}`,
-    offerReference ? `Référence : ${offerReference}` : "",
-    "",
-    "Ce message est envoyé automatiquement par la plateforme de recrutement.",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const html = `
-    <!doctype html>
-    <html lang="fr">
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>${escapeHtml(subject)}</title>
-      </head>
-      <body style="font-family: Arial, sans-serif; color: #222; line-height: 1.6;">
-        <main style="max-width: 600px; margin: 24px auto; padding: 24px;">
-          <h2>${escapeHtml(statusLabel)}</h2>
-          <p>Bonjour,</p>
-          <p>${escapeHtml(statusMessage)}</p>
-          <p>
-            <strong>Offre :</strong>
-            ${escapeHtml(offerTitle)}
-          </p>
-          ${
-            offerReference
-              ? `<p><strong>Référence :</strong> ${escapeHtml(offerReference)}</p>`
-              : ""
-          }
-          <hr>
-          <p style="font-size: 12px; color: #666;">
-            Ce message est envoyé automatiquement par la plateforme de recrutement.
-            Merci de ne pas répondre à cet e-mail.
-          </p>
-        </main>
-      </body>
-    </html>
-  `;
-
-  return { subject, text, html };
-}
-
-function createSmtpTransporter(): Transporter {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT ?? "54325");
-  const secure = process.env.SMTP_SECURE === "true";
-
-  const user = process.env.SMTP_USER;
-  const password = process.env.SMTP_PASSWORD;
-
-  if (!host) {
-    throw new NotificationProcessingError(
-      "SMTP_CONFIGURATION_ERROR",
-      false,
-      "SMTP_HOST is not configured.",
-    );
-  }
-
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new NotificationProcessingError(
-      "SMTP_CONFIGURATION_ERROR",
-      false,
-      "SMTP_PORT is invalid.",
-    );
-  }
-
-  if (Boolean(user) !== Boolean(password)) {
-    throw new NotificationProcessingError(
-      "SMTP_CONFIGURATION_ERROR",
-      false,
-      "SMTP_USER and SMTP_PASSWORD must be configured together.",
-    );
-  }
-
-  if (
-    process.env.NODE_ENV === "production" &&
-    (!user || !password)
-  ) {
-    throw new NotificationProcessingError(
-      "SMTP_CONFIGURATION_ERROR",
-      false,
-      "SMTP authentication is required in production.",
-    );
-  }
-
-  return nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    ...(user && password
-      ? { auth: { user, pass: password } }
-      : {}),
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 20_000,
-  });
-}
-
-function describeProviderError(error: unknown): FailureDetails {
-  if (error instanceof NotificationProcessingError) {
-    return {
-      code: error.errorCode,
-      message: error.message,
-      retryable: error.retryable,
-    };
-  }
-
-  const candidate =
-    error && typeof error === "object"
-      ? (error as {
-          code?: unknown;
-          responseCode?: unknown;
-        })
-      : {};
-
-  const providerCode =
-    typeof candidate.code === "string"
-      ? candidate.code.slice(0, 100)
-      : "SMTP_SEND_FAILED";
-
-  const responseCode =
-    typeof candidate.responseCode === "number"
-      ? candidate.responseCode
-      : null;
-
-  const permanentCodes = new Set([
-    "EAUTH",
-    "EENVELOPE",
-    "EMESSAGE",
-    "EINVALID",
-  ]);
-
-  const retryable =
-    !permanentCodes.has(providerCode) &&
-    !(responseCode !== null && responseCode >= 500);
-
-  let message = "The SMTP delivery attempt failed.";
-
-  if (providerCode === "EAUTH") {
-    message = "SMTP authentication failed.";
-  } else if (responseCode !== null && responseCode >= 500) {
-    message = `SMTP server rejected the message (response ${responseCode}).`;
-  } else if (
-    providerCode === "ETIMEDOUT" ||
-    providerCode === "ECONNECTION" ||
-    providerCode === "ESOCKET"
-  ) {
-    message = `SMTP transport unavailable (${providerCode}).`;
-  }
-
+function emptySummary(): WorkerSummary {
   return {
-    code: providerCode,
-    message,
-    retryable,
+    claimed: 0,
+    emailSent: 0,
+    smsSent: 0,
+    smsSimulated: 0,
+    failed: 0,
+    outcomeUnknown: 0,
+    persistenceErrors: 0,
   };
+}
+
+/** Enregistre un résultat en base, avec quelques reprises (erreurs transitoires). */
+async function persist(
+  operation: () => PromiseLike<{ error: { message: string } | null }>,
+): Promise<boolean> {
+  for (let attempt = 1; attempt <= PERSIST_ATTEMPTS; attempt += 1) {
+    const { error } = await operation();
+
+    if (!error) {
+      return true;
+    }
+
+    if (attempt < PERSIST_ATTEMPTS) {
+      await sleep(200 * attempt * attempt);
+    }
+  }
+
+  return false;
 }
 
 async function recordFailure(
@@ -283,274 +99,352 @@ async function recordFailure(
   details: FailureDetails,
   summary: WorkerSummary,
 ): Promise<void> {
-  const { error } = await supabase.rpc("fail_notification_job", {
-    p_notification_id: job.id,
-    p_worker_id: workerId,
-    p_provider: provider,
-    p_error_code: details.code,
-    p_error_message: details.message,
-    p_response_metadata: {
-      channel: job.channel,
-      template_key: job.template_key,
-    },
-    p_retryable: details.retryable,
-  });
+  const saved = await persist(() =>
+    supabase.rpc("fail_notification_job", {
+      p_notification_id: job.id,
+      p_worker_id: workerId,
+      p_provider: provider,
+      p_error_code: details.code,
+      p_error_message: details.message,
+      p_response_metadata: {
+        channel: job.channel,
+        template_key: job.template_key,
+      },
+      p_retryable: details.retryable,
+    }),
+  );
 
-  if (error) {
+  if (!saved) {
     summary.persistenceErrors += 1;
     return;
   }
 
   summary.failed += 1;
+
+  if (details.code === "outcome_unknown") {
+    summary.outcomeUnknown += 1;
+  }
 }
 
-
-async function processEmailJob(
-  supabase: AdminClient,
-  job: NotificationJob,
-  workerId: string,
-  transporter: Transporter | null,
-  transporterError: unknown,
-  summary: WorkerSummary,
-): Promise<void> {
-  let providerMessageId: string | null = null;
-  let acceptedCount = 0;
-  let rejectedCount = 0;
-
-  try {
-    if (transporterError) {
-      throw transporterError;
+function failureFrom(error: unknown): { provider: string; details: FailureDetails } {
+  if (error instanceof ProviderError) {
+    // Issue inconnue : on n'autorise aucun rejeu automatique.
+    if (error.kind === "unknown") {
+      return {
+        provider: "provider",
+        details: {
+          code: "outcome_unknown",
+          message: `${error.code}: ${error.message}`.slice(0, 500),
+          retryable: false,
+        },
+      };
     }
 
-    if (!transporter) {
-      throw new NotificationProcessingError(
-        "SMTP_CONFIGURATION_ERROR",
-        false,
-        "SMTP transporter is unavailable.",
-      );
-    }
-
-    const emailFrom = process.env.EMAIL_FROM;
-
-    if (!emailFrom) {
-      throw new NotificationProcessingError(
-        "SMTP_CONFIGURATION_ERROR",
-        false,
-        "EMAIL_FROM is not configured.",
-      );
-    }
-
-    const content = createEmailContent(job);
-
-    // Le type du résultat est maintenant inféré directement
-    // depuis la méthode Promise de Nodemailer.
-    const info = await transporter.sendMail({
-      from: emailFrom,
-      to: job.recipient_address,
-      subject: content.subject,
-      text: content.text,
-      html: content.html,
-    });
-
-    const accepted = Array.isArray(info.accepted)
-      ? info.accepted
-      : [];
-
-    const rejected = Array.isArray(info.rejected)
-      ? info.rejected
-      : [];
-
-    if (accepted.length === 0 || rejected.length > 0) {
-      throw new NotificationProcessingError(
-        "SMTP_RECIPIENT_REJECTED",
-        false,
-        "SMTP did not accept the notification recipient.",
-      );
-    }
-
-    providerMessageId = info.messageId || null;
-    acceptedCount = accepted.length;
-    rejectedCount = rejected.length;
-
-  } catch (error) {
-    await recordFailure(
-      supabase,
-      job,
-      workerId,
-      "smtp",
-      describeProviderError(error),
-      summary,
-    );
-
-    return;
-  }
-
-  // Le fournisseur a accepté le message.
-  // On enregistre maintenant ce résultat dans PostgreSQL.
-  const { error: completionError } = await supabase.rpc(
-    "complete_notification_job",
-    {
-      p_notification_id: job.id,
-      p_worker_id: workerId,
-      p_provider: "smtp",
-      p_provider_message_id: providerMessageId,
-      p_result: "sent",
-      p_response_metadata: {
-        accepted_count: acceptedCount,
-        rejected_count: rejectedCount,
+    return {
+      provider: "provider",
+      details: {
+        code: error.code,
+        message: error.message,
+        retryable: error.kind === "not_sent",
       },
-    },
-  );
-
-  if (completionError) {
-    summary.persistenceErrors += 1;
-    return;
+    };
   }
 
-  summary.emailSent += 1;
-}
-
-
-async function processSmsJob(
-  supabase: AdminClient,
-  job: NotificationJob,
-  workerId: string,
-  summary: WorkerSummary,
-): Promise<void> {
-  const smsProvider = process.env.SMS_PROVIDER?.trim().toLowerCase();
-
-  // Le mode mock est interdit en production.
-  if (process.env.NODE_ENV === "production" || smsProvider !== "mock") {
-    await recordFailure(
-      supabase,
-      job,
-      workerId,
-      "sms",
-      {
-        code: "SMS_PROVIDER_NOT_CONFIGURED",
-        message:
-          "Aucun fournisseur SMS réel n'est configuré pour ce traitement.",
+  if (error instanceof TemplateRenderError) {
+    return {
+      provider: "template",
+      details: {
+        code: "TEMPLATE_RENDER_ERROR",
+        message: error.message,
         retryable: false,
       },
-      summary,
+    };
+  }
+
+  return {
+    provider: "worker",
+    details: {
+      code: "WORKER_UNEXPECTED_ERROR",
+      message: "Unexpected error while processing the notification.",
+      retryable: true,
+    },
+  };
+}
+
+async function loadTemplate(
+  supabase: AdminClient,
+  cache: Map<string, NotificationTemplate | null>,
+  key: string,
+  channel: string,
+): Promise<NotificationTemplate | null> {
+  const cacheKey = `${key}|${channel}`;
+
+  if (cache.has(cacheKey)) {
+    return cache.get(cacheKey) ?? null;
+  }
+
+  const { data, error } = await supabase
+    .from("notification_templates")
+    .select("version, subject, body_text, body_html")
+    .eq("template_key", key)
+    .eq("channel", channel)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Unable to load the notification template.");
+  }
+
+  cache.set(cacheKey, data ?? null);
+
+  return data ?? null;
+}
+
+function emailDomain(): string {
+  const from = process.env.EMAIL_FROM ?? "";
+  const domain = from.split("@").pop()?.replace(/[>\s].*$/, "");
+
+  return domain && /^[a-z0-9.-]+$/i.test(domain) ? domain : "notifications.local";
+}
+
+type Providers = {
+  email: EmailProvider | null;
+  emailError: unknown;
+  sms: SmsProvider | null;
+  smsError: unknown;
+};
+
+async function processJob(
+  supabase: AdminClient,
+  job: NotificationJob,
+  workerId: string,
+  providers: Providers,
+  templates: Map<string, NotificationTemplate | null>,
+  summary: WorkerSummary,
+): Promise<void> {
+  // 1. Modèle actif et rendu — avant tout envoi.
+  let rendered;
+  let templateVersion: number;
+
+  try {
+    const template = await loadTemplate(
+      supabase,
+      templates,
+      job.template_key,
+      job.channel,
     );
 
+    if (!template) {
+      throw new ProviderError(
+        "TEMPLATE_NOT_FOUND",
+        "permanent",
+        "No active template for this notification.",
+      );
+    }
+
+    templateVersion = template.version;
+    rendered = renderTemplate(template, variablesFromPayload(job.payload));
+  } catch (error) {
+    const failure = failureFrom(error);
+    await recordFailure(supabase, job, workerId, failure.provider, failure.details, summary);
     return;
   }
 
-  // Simulation locale uniquement :
-  // aucun SMS n'est envoyé à un numéro réel.
-  const mockMessageId =
-    `mock-${job.id}-${job.attempt_count}`;
+  // 2. Adaptateur du canal.
+  const isEmail = job.channel === "email";
+  const provider = isEmail ? providers.email : providers.sms;
+  const providerError = isEmail ? providers.emailError : providers.smsError;
 
-  const { error } = await supabase.rpc(
-    "complete_notification_job",
-    {
+  if (!provider) {
+    const failure = failureFrom(
+      providerError ??
+        new ProviderError(
+          "UNSUPPORTED_NOTIFICATION_CHANNEL",
+          "permanent",
+          "Notification channel is not supported.",
+        ),
+    );
+    await recordFailure(
+      supabase,
+      job,
+      workerId,
+      isEmail ? "email" : "sms",
+      failure.details,
+      summary,
+    );
+    return;
+  }
+
+  // 3. Marqueur « envoi démarré » : si on ne peut pas l'enregistrer, on
+  //    n'envoie rien (la réservation expirera et sera reprise sans risque).
+  const marked = await persist(() =>
+    supabase.rpc("start_notification_send", {
       p_notification_id: job.id,
       p_worker_id: workerId,
-      p_provider: "mock-sms",
-      p_provider_message_id: mockMessageId,
-      p_result: "sent",
-      p_response_metadata: {
-        simulated: true,
-        delivery: "not_sent",
-        environment: "local",
-        explanation: "Aucun SMS réel n'a été envoyé.",
-      },
-    },
+      p_template_version: templateVersion,
+    }),
   );
 
-  if (error) {
+  if (!marked) {
     summary.persistenceErrors += 1;
     return;
   }
 
-  summary.smsSimulated += 1;
-}
+  // 4. Envoi réel (ou simulé).
+  let result: SendResult;
 
+  try {
+    if (isEmail) {
+      result = await (provider as EmailProvider).send({
+        to: job.recipient_address,
+        subject: rendered.subject ?? "Notification",
+        text: rendered.text,
+        html: rendered.html,
+        messageId: `<${job.id}.${job.attempt_count}@${emailDomain()}>`,
+      });
+    } else {
+      result = await (provider as SmsProvider).send({
+        to: job.recipient_address,
+        text: rendered.text,
+        reference: `${job.id}-${job.attempt_count}`,
+      });
+    }
+  } catch (error) {
+    const failure = failureFrom(error);
+    await recordFailure(supabase, job, workerId, provider.name, failure.details, summary);
+    return;
+  }
 
-export async function runNotificationBatch(): Promise<WorkerSummary> {
-  const supabase = createSupabaseAdminClient();
-
-  const workerId = `notification-worker-${randomUUID()}`;
-
-  const { data, error } = await supabase.rpc(
-    "claim_notification_jobs",
-    {
-      p_limit: 20,
+  // 5. Le fournisseur a répondu : on enregistre le résultat. En cas
+  //    d'échec persistant, la tâche reste « processing » avec son marqueur
+  //    et deviendra « outcome_unknown » (aucun doublon).
+  const saved = await persist(() =>
+    supabase.rpc("complete_notification_job", {
+      p_notification_id: job.id,
       p_worker_id: workerId,
-    },
+      p_provider: result.provider,
+      p_provider_message_id: result.providerMessageId,
+      p_result: "sent",
+      p_response_metadata: result.metadata,
+    }),
   );
 
+  if (!saved) {
+    summary.persistenceErrors += 1;
+    return;
+  }
+
+  if (isEmail) {
+    summary.emailSent += 1;
+  } else if (result.simulated) {
+    summary.smsSimulated += 1;
+  } else {
+    summary.smsSent += 1;
+  }
+}
+
+/** Traite un lot ; retourne le résumé. */
+export async function runNotificationBatch(): Promise<WorkerSummary> {
+  const supabase = createSupabaseAdminClient();
+  const workerId = `notification-worker-${randomUUID()}`;
+
+  const { data, error } = await supabase.rpc("claim_notification_jobs", {
+    p_limit: BATCH_SIZE,
+    p_worker_id: workerId,
+  });
+
   if (error) {
-    throw new Error(
-      `Unable to claim notification jobs: ${error.message}`,
-    );
+    throw new Error(`Unable to claim notification jobs: ${error.message}`);
   }
 
   const jobs = (data ?? []) as NotificationJob[];
+  const summary = emptySummary();
+  summary.claimed = jobs.length;
 
-  const summary: WorkerSummary = {
-    claimed: jobs.length,
-    emailSent: 0,
-    smsSimulated: 0,
-    failed: 0,
-    persistenceErrors: 0,
+  const providers: Providers = {
+    email: null,
+    emailError: null,
+    sms: null,
+    smsError: null,
   };
-
-  // Initialisation directe du transporteur SMTP.
-  // On évite de modifier cette variable depuis une fonction interne,
-  // ce qui posait problème à TypeScript.
-  let transporter: Transporter | null = null;
-  let transporterError: unknown = null;
 
   if (jobs.some((job) => job.channel === "email")) {
     try {
-      transporter = createSmtpTransporter();
-    } catch (error) {
-      transporterError = error;
+      providers.email = createEmailProvider();
+    } catch (providerError) {
+      providers.emailError = providerError;
     }
   }
 
+  if (jobs.some((job) => job.channel === "sms")) {
+    try {
+      providers.sms = createSmsProvider();
+    } catch (providerError) {
+      providers.smsError = providerError;
+    }
+  }
+
+  const templates = new Map<string, NotificationTemplate | null>();
+
   try {
+    // Chaque tâche est isolée : l'échec d'un canal ou d'une tâche
+    // n'empêche jamais le traitement des autres.
     for (const job of jobs) {
-      if (job.channel === "email") {
-        await processEmailJob(
-          supabase,
-          job,
-          workerId,
-          transporter,
-          transporterError,
-          summary,
+      try {
+        await processJob(supabase, job, workerId, providers, templates, summary);
+      } catch (unexpected) {
+        console.error(
+          "[notification-worker] Unexpected job error:",
+          unexpected instanceof Error ? unexpected.message : "unknown",
         );
-      } else if (job.channel === "sms") {
-        await processSmsJob(
-          supabase,
-          job,
-          workerId,
-          summary,
-        );
-      } else {
+        const failure = failureFrom(unexpected);
         await recordFailure(
           supabase,
           job,
           workerId,
-          "unknown",
-          {
-            code: "UNSUPPORTED_NOTIFICATION_CHANNEL",
-            message: "Notification channel is not supported.",
-            retryable: false,
-          },
+          failure.provider,
+          failure.details,
           summary,
         );
       }
     }
   } finally {
-    if (transporter !== null) {
-      transporter.close();
-    }
+    providers.email?.close();
+    providers.sms?.close();
   }
 
   return summary;
 }
 
+/**
+ * Traite plusieurs lots consécutifs tant que la file est pleine, dans la
+ * limite du nombre de lots et du temps disponible (un appel planifié ne
+ * doit pas dépasser la durée maximale de la fonction hébergée).
+ */
+export async function runNotificationBatches(options?: {
+  maxBatches?: number;
+  maxDurationMs?: number;
+}): Promise<WorkerSummary & { batches: number }> {
+  const maxBatches = options?.maxBatches ?? 5;
+  const deadline = Date.now() + (options?.maxDurationMs ?? 40_000);
+  const total = { ...emptySummary(), batches: 0 };
+
+  while (total.batches < maxBatches && Date.now() < deadline) {
+    const summary = await runNotificationBatch();
+
+    total.batches += 1;
+    total.claimed += summary.claimed;
+    total.emailSent += summary.emailSent;
+    total.smsSent += summary.smsSent;
+    total.smsSimulated += summary.smsSimulated;
+    total.failed += summary.failed;
+    total.outcomeUnknown += summary.outcomeUnknown;
+    total.persistenceErrors += summary.persistenceErrors;
+
+    if (summary.claimed < BATCH_SIZE) {
+      break;
+    }
+  }
+
+  return total;
+}

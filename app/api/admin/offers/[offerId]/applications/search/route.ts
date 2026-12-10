@@ -1,4 +1,5 @@
 import { requireSession } from "@/lib/api/admin-session";
+import { parseSearchBody } from "@/lib/api/application-search";
 import {
   databaseErrorResponse,
   errorResponse,
@@ -17,24 +18,6 @@ type SearchRow = {
   criteria_results: unknown;
   total_count: number;
 };
-
-function optionalString(value: unknown): string | null | undefined {
-  if (value === undefined || value === null) {
-    return null;
-  }
-
-  return typeof value === "string" ? value : undefined;
-}
-
-function optionalInteger(value: unknown, fallback: number): number | undefined {
-  if (value === undefined || value === null) {
-    return fallback;
-  }
-
-  return typeof value === "number" && Number.isInteger(value)
-    ? value
-    : undefined;
-}
 
 /**
  * POST /api/admin/offers/{offerId}/applications/search
@@ -74,57 +57,16 @@ export async function POST(
 
   const body = (await readJsonObject(request)) ?? {};
 
-  if (body.filter_id !== undefined && body.filter_id !== null && !isUuid(body.filter_id)) {
-    return errorResponse(400, "Le champ « filter_id » doit être un UUID.");
+  const parsed = parseSearchBody(offerId, body, { limit: 25 });
+
+  if (!parsed.ok) {
+    return parsed.response;
   }
 
-  if (
-    body.criteria !== undefined &&
-    body.criteria !== null &&
-    !Array.isArray(body.criteria)
-  ) {
-    return errorResponse(400, "Le champ « criteria » doit être une liste.");
-  }
-
-  if (
-    body.statuses !== undefined &&
-    body.statuses !== null &&
-    (!Array.isArray(body.statuses) ||
-      body.statuses.some((status) => typeof status !== "string"))
-  ) {
-    return errorResponse(400, "Le champ « statuses » doit être une liste de textes.");
-  }
-
-  const matchMode = optionalString(body.match_mode);
-  const scope = optionalString(body.scope);
-  const search = optionalString(body.search);
-  const sortField = optionalString(body.sort_field);
-  const sortDirection = optionalString(body.sort_direction);
-  const limit = optionalInteger(body.limit, 25);
-  const offset = optionalInteger(body.offset, 0);
-
-  if (
-    matchMode === undefined ||
-    scope === undefined ||
-    search === undefined ||
-    sortField === undefined ||
-    sortDirection === undefined ||
-    limit === undefined ||
-    offset === undefined
-  ) {
-    return errorResponse(400, "Un paramètre de recherche a un type invalide.");
-  }
+  const { limit, offset } = parsed;
 
   const { data, error } = await session.supabase.rpc("search_applications", {
-    p_offer_id: offerId,
-    p_filter_id: body.filter_id ?? null,
-    p_criteria: body.criteria ?? null,
-    p_match_mode: matchMode ?? "all",
-    p_scope: scope ?? "matching",
-    p_statuses: body.statuses ?? null,
-    p_search: search,
-    p_sort_field: sortField ?? "submitted_at",
-    p_sort_direction: sortDirection ?? "desc",
+    ...parsed.params,
     p_limit: limit,
     p_offset: offset,
   });
