@@ -294,8 +294,13 @@ select tap.names_are(
     'C1,C2,C3,C4,C5', 'B07d sans critère : tous les dossiers soumis');
 
 -- B08 : statuts (le changement est fait par l'administrateur, pas par la recherche).
-update public.applications set status = 'under_review'
-where candidate_id = 'b1000000-0000-0000-0000-000000000001';
+-- (module D : le changement de statut passe par change_application_status)
+select tap.ok(
+    (public.change_application_status(
+        (select id from public.applications
+         where candidate_id = 'b1000000-0000-0000-0000-000000000001'),
+        'under_review') ->> 'ok')::boolean,
+    'B08a mise en examen par l''administrateur (module D)');
 
 select tap.names_are(
     $$select candidate_first_name from public.search_applications(

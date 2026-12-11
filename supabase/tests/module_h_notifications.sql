@@ -157,8 +157,8 @@ select tap.ok(
      where template_key = 'application.submitted' and is_active) = 2,
     'H02a modèles actifs : un e-mail et un SMS pour application.submitted');
 select tap.ok(
-    (select count(*) from public.notification_templates where version = 1 and is_active) = 12,
-    'H02b douze modèles v1 actifs (6 statuts x 2 canaux)');
+    (select count(*) from public.notification_templates where version = 1 and is_active) = 16,
+    'H02b seize modèles v1 actifs (8 statuts x 2 canaux, dont admissible et non_admissible du module D)');
 select tap.ok(
     (select body_text not like '%rejected%' and body_text not like '%retenue%'
      from public.notification_templates

@@ -27,6 +27,7 @@ Fichiers dans `supabase/migrations/`, appliqués dans l'ordre de leur horodatage
 | 21 | `20261209090000_module_h_notifications` | Module H : modèles versionnés, envois simulés, accusés, issue inconnue |
 | 22 | `20261209100000_module_h_bounce_fix` | Module H : rebond après envoi (correction) |
 | 23 | `20261209110000_module_g_consultation_export` | Module G : fiche de dossier, droit d'export, journalisation |
+| 24 | `20261210090000_module_d_status_and_decisions` | Module D : statuts officiels, matrice de transitions, décisions, historiques immuables, changement de statut atomique |
 
 ## Procédure
 

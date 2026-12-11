@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test lib/documents/inspection.test.ts lib/auth/auth-helpers.test.ts lib/notifications/notifications.test.ts lib/export/export.test.ts lib/config/environment.test.ts scripts/backup/backup.test.mjs",
+    "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test lib/documents/inspection.test.ts lib/auth/auth-helpers.test.ts lib/notifications/notifications.test.ts lib/export/export.test.ts lib/applications/status.test.ts lib/config/environment.test.ts scripts/backup/backup.test.mjs",
     "worker:loop": "node --env-file=.env.local scripts/notification-loop.mjs",
     "backup": "node --env-file=.env.local scripts/backup/backup.mjs",
     "restore:test": "node scripts/backup/restore-test.mjs",

@@ -375,7 +375,10 @@ reset role;
 
 -- L'administrateur passe le dossier en examen, puis affecte les agents.
 select tap.login('a2000000-0000-0000-0000-000000000002');
-update public.applications set status = 'under_review' where id = :'c1_o1';
+-- (module D : le changement de statut passe par change_application_status)
+select tap.ok(
+    (public.change_application_status(:'c1_o1'::uuid, 'under_review') ->> 'ok')::boolean,
+    'S06-pre mise en examen par l''administrateur (module D)');
 select public.admin_assign_application(:'c1_o1'::uuid, 'a3000000-0000-0000-0000-000000000003', 'evaluator');
 select public.admin_assign_application(:'c1_o1'::uuid, 'a5000000-0000-0000-0000-000000000005', 'observer');
 reset role;
@@ -476,16 +479,24 @@ reset role;
 
 select tap.login('a2000000-0000-0000-0000-000000000002');
 -- Transition interdite : under_review ne revient pas à submitted.
-select tap.refused(
-    format($$update public.applications set status = 'submitted' where id = %L$$, :'c1_o1'),
+select tap.ok(
+    public.change_application_status(:'c1_o1'::uuid, 'submitted') ->> 'code' = 'transition_not_allowed',
     'S07a transition interdite (retour à submitted) refusée');
 -- Transition interdite depuis submitted vers accepted (dossier du candidat 2).
-select tap.refused(
-    format($$update public.applications set status = 'accepted' where id = %L$$, :'c2_o1'),
+select tap.ok(
+    public.change_application_status(:'c2_o1'::uuid, 'accepted') ->> 'code' = 'transition_not_allowed',
     'S07b submitted vers accepted refusé');
-update public.applications
-set status = 'accepted', status_message = 'Votre candidature est retenue.'
-where id = :'c1_o1';
+-- Le chemin direct est fermé : plus aucune modification de statut en SQL.
+select tap.refused(
+    format($$update public.applications set status = 'accepted' where id = %L$$, :'c1_o1'),
+    'S07b2 modification directe du statut refusée (module D)');
+-- Parcours complet : examen -> admissible -> présélectionné -> accepté.
+select public.change_application_status(:'c1_o1'::uuid, 'admissible', 'Conditions de recevabilité vérifiées.');
+select public.change_application_status(:'c1_o1'::uuid, 'shortlisted', 'Retenu pour la suite de la sélection.');
+select tap.ok(
+    (public.change_application_status(:'c1_o1'::uuid, 'accepted',
+        'Décision finale après sélection.', 'Votre candidature est retenue.') ->> 'ok')::boolean,
+    'S07b3 décision finale enregistrée');
 reset role;
 
 select tap.ok(
@@ -494,9 +505,9 @@ select tap.ok(
      where application_id = :'c1_o1' and decision = 'accepted'),
     'S07c décision enregistrée avec son auteur');
 select tap.ok(
-    (select count(*) = 3 from public.application_status_history
+    (select count(*) = 5 from public.application_status_history
      where application_id = :'c1_o1'),
-    'S07d historique des statuts : soumission, examen, décision (3 lignes)');
+    'S07d historique des statuts : soumission, examen, admissible, présélection, décision (5 lignes)');
 select tap.ok(
     exists (select 1 from public.audit_logs
             where action like 'application.%status%' and entity_id = :'c1_o1'),
@@ -504,8 +515,8 @@ select tap.ok(
 
 -- Décision finale : état terminal.
 select tap.login('a2000000-0000-0000-0000-000000000002');
-select tap.refused(
-    format($$update public.applications set status = 'rejected' where id = %L$$, :'c1_o1'),
+select tap.ok(
+    public.change_application_status(:'c1_o1'::uuid, 'rejected', 'Tentative après décision finale.') ->> 'code' = 'transition_not_allowed',
     'S07f décision finale : pas de retour en arrière');
 reset role;
 
