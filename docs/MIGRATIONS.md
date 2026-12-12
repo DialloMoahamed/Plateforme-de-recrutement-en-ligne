@@ -28,6 +28,7 @@ Fichiers dans `supabase/migrations/`, appliqués dans l'ordre de leur horodatage
 | 22 | `20261209100000_module_h_bounce_fix` | Module H : rebond après envoi (correction) |
 | 23 | `20261209110000_module_g_consultation_export` | Module G : fiche de dossier, droit d'export, journalisation |
 | 24 | `20261210090000_module_d_status_and_decisions` | Module D : statuts officiels, matrice de transitions, décisions, historiques immuables, changement de statut atomique |
+| 25 | `20261211090000_module_c_evaluation` | Module C : fenêtre d'évaluation (`under_review` + `admissible`), révisions immuables, idempotence, consultation comparative, grille verrouillée, observations |
 
 ## Procédure
 

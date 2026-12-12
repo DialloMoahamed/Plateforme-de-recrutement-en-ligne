@@ -95,12 +95,12 @@ Réponses : 200 (dont rejeu), 400, 401, 403, 404, 409 (`stale_status`,
 4. Réexamen d'un `non_admissible` : **non implémenté** (D15 ouvert).
 5. Motif interne obligatoire pour les six statuts de décision (le cahier ne l'exige explicitement que pour l'admissibilité).
 6. Textes des messages `admissible` / `non_admissible` : provisoires (D28).
-7. Module C : l'évaluation reste limitée à `under_review` ; à décider si elle doit couvrir `admissible`.
+7. Module C : l'évaluation couvre désormais `under_review` **et** `admissible` (décision client, source unique `private.evaluation_open_statuses()`) ; en lecture seule dès `shortlisted`, `waitlisted`, `accepted`, `rejected` ; aucune évaluation pour `non_admissible`, `submitted`, `draft`. Voir `docs/MODULE_C_EVALUATION.md`.
 8. Anciennes transitions supprimées par D01 : `submitted → rejected`, `under_review → shortlisted/waitlisted/accepted/rejected`.
 
 ## 7. Compatibilité modules C et F
 
-Aucun résultat d'évaluation n'est exigé ni inventé. Aucune colonne `offer_version_id`
+Aucun résultat d'évaluation n'est exigé ni inventé : le module C n'ajoute aucune condition à la matrice des transitions ni à `change_application_status`. Aucune colonne `offer_version_id`
 n'est supposée ; une décision enregistrée (immuable) ne dépend d'aucune version d'offre.
 
 ## 8. Tests
